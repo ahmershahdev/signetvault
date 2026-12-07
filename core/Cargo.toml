@@ -1,0 +1,10 @@
+[package]
+name = "signetvault-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bdk_wallet.workspace = true
+serde.workspace = true

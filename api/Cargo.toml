@@ -1,0 +1,20 @@
+[package]
+name = "signetvault-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum = "0.8"
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+signetvault-core.workspace = true
+signetvault-cli.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+tower-http = { version = "0.6", features = ["fs"] }
+
+[dev-dependencies]
+tempfile = "3"
+tower = { version = "0.5", features = ["util"] }
