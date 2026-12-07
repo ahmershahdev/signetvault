@@ -154,7 +154,7 @@ impl Chain {
                 Backend::Core(Arc::new(client))
             }
             (None, None) if network == Network::Signet => {
-                let client = esplora_client::Builder::new("https://mempool.space/signet/api")
+                let client = esplora_client::Builder::new("https://blockstream.info/signet/api")
                     .timeout(30)
                     .build_blocking();
                 ensure!(
