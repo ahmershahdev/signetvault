@@ -1,0 +1,19 @@
+# SignetVault
+
+> SignetVault is a local Rust and React coordinator for 2-of-3 Bitcoin native SegWit multisig on Signet and regtest.
+
+The dashboard, local HTTP API, and Rust CLI work with test networks. Participants retain their own private keys and exchange Base64 PSBTs. GitHub is the canonical source.
+
+## Documentation
+
+- [README](https://raw.githubusercontent.com/ahmershahdev/signetvault/main/README.md): Setup, architecture, CLI walkthrough, HTTP API, and verification.
+- [Full documentation](https://raw.githubusercontent.com/ahmershahdev/signetvault/main/llms-full.txt): Self-contained setup, signing, recovery, API, security, and test reference.
+- [Quick start](https://github.com/ahmershahdev/signetvault/wiki/Quick-Start): Run the funded regtest dashboard.
+- [Payment workflow](https://github.com/ahmershahdev/signetvault/wiki/Payment-Workflow): Independent signing, fee bumping, and recovery.
+- [Architecture and verification](https://github.com/ahmershahdev/signetvault/wiki/Architecture-and-Verification): Components, data model, and checks.
+- [Security policy](https://raw.githubusercontent.com/ahmershahdev/signetvault/main/SECURITY.md): Trust assumptions, known dependency advisory, and private reporting.
+
+## Optional
+
+- [Contributing](https://raw.githubusercontent.com/ahmershahdev/signetvault/main/CONTRIBUTING.md): Contributor workflow and checks.
+- [License](https://raw.githubusercontent.com/ahmershahdev/signetvault/main/LICENSE): MIT terms.
