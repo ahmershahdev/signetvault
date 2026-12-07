@@ -12,7 +12,7 @@ use axum::{
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use signetvault_cli::{Chain, ChainArgs, DescriptorBackup, Store, read_key, write_new};
+use signetvault_cli::{BumpKind, Chain, ChainArgs, DescriptorBackup, Store, read_key, write_new};
 use signetvault_core::{
     bitcoin::{Network, Psbt, Txid, bip32::Xpub, consensus},
     build_payment, check_network, fees, finalize, generate_key, privacy, psbt,
@@ -62,6 +62,7 @@ fn router(config: Arc<Config>) -> Router {
     } else {
         common
             .route("/api/privacy", get(privacy_report))
+            .route("/api/history", get(history))
             .route("/api/backup", get(backup))
             .route("/api/restore", post(restore))
             .route("/api/receive", post(receive))
@@ -293,9 +294,7 @@ async fn finalize_psbt(
 async fn broadcast(State(config): State<Arc<Config>>, Json(package): Json<Package>) -> ApiResult {
     run(move || {
         let store = config.store()?;
-        let txid = config
-            .chain()?
-            .broadcast(&store.wallet, package.psbt.trim().parse()?)?;
+        let txid = store.broadcast_recorded(&config.chain()?, package.psbt.trim().parse()?)?;
         Ok(json!({ "txid": txid }))
     })
     .await
@@ -322,27 +321,33 @@ struct FeeBump {
 async fn fee_bump(
     config: Arc<Config>,
     request: FeeBump,
+    kind: BumpKind,
     draft: fn(&mut signetvault_core::Wallet, Txid, u64) -> anyhow::Result<Psbt>,
 ) -> ApiResult {
     run(move || {
         let mut store = config.store()?;
         let psbt = draft(&mut store.wallet, request.txid, request.sat_vb)?;
         store.persist()?;
+        store.record_fee_bump(&psbt, kind, request.txid)?;
         Ok(json!({ "psbt": psbt.to_string() }))
     })
     .await
 }
 
 async fn rbf(State(config): State<Arc<Config>>, Json(request): Json<FeeBump>) -> ApiResult {
-    fee_bump(config, request, fees::rbf).await
+    fee_bump(config, request, BumpKind::Rbf, fees::rbf).await
 }
 
 async fn cpfp(State(config): State<Arc<Config>>, Json(request): Json<FeeBump>) -> ApiResult {
-    fee_bump(config, request, fees::cpfp).await
+    fee_bump(config, request, BumpKind::Cpfp, fees::cpfp).await
 }
 
 async fn privacy_report(State(config): State<Arc<Config>>) -> ApiResult {
     run(move || Ok(privacy::analyze(&config.store()?.wallet))).await
+}
+
+async fn history(State(config): State<Arc<Config>>) -> ApiResult {
+    run(move || config.store()?.activity()).await
 }
 
 async fn backup(State(config): State<Arc<Config>>) -> ApiResult {

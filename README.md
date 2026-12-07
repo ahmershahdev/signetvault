@@ -78,6 +78,14 @@ signetvault privacy
 each input. `finalize` emits raw transaction hex. `broadcast` takes the combined
 PSBT and validates it again before submitting the finalized transaction.
 
+## Transaction history
+
+Open **History** in the dashboard or run `signetvault history`. Sync to update
+confirmations. Transactions submitted through SignetVault include the signer
+fingerprints verified during PSBT review and links to the RBF replacement or
+CPFP parent. Existing transactions appear after sync with whatever information
+the chain source provides.
+
 ## Back up and recover a vault
 
 Use **Export backup** on the wallet overview, or run
@@ -106,7 +114,7 @@ and combine signatures.
 | Method | Path | JSON body |
 | --- | --- | --- |
 | GET | `/api/status`, `/api/privacy` | |
-| GET | `/api/backup` | |
+| GET | `/api/history`, `/api/backup` | |
 | POST | `/api/init` | `{"keys":["TPUB_A","TPUB_B","TPUB_C"]}` |
 | POST | `/api/restore` | Descriptor backup JSON |
 | POST | `/api/receive`, `/api/sync` | `{}` |

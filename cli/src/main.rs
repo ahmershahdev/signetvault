@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
-use signetvault_cli::{Chain, ChainArgs, Store, read_key, read_psbt, write_new};
+use signetvault_cli::{BumpKind, Chain, ChainArgs, Store, read_key, read_psbt, write_new};
 use signetvault_core::{
     bitcoin::{Network, Txid, bip32::Xpub, consensus},
     build_payment, finalize, generate_key, psbt,
@@ -83,6 +83,7 @@ enum Command {
         output: PathBuf,
     },
     Privacy,
+    History,
 }
 
 fn main() -> Result<()> {
@@ -183,8 +184,10 @@ fn main() -> Result<()> {
             println!("{}", consensus::encode::serialize_hex(&tx));
         }
         Command::Broadcast { input } => {
-            let txid = Chain::connect(args.network, &args.chain)?
-                .broadcast(&store.wallet, read_psbt(&input)?)?;
+            let txid = store.broadcast_recorded(
+                &Chain::connect(args.network, &args.chain)?,
+                read_psbt(&input)?,
+            )?;
             println!("{txid}");
         }
         Command::Rbf {
@@ -194,6 +197,7 @@ fn main() -> Result<()> {
         } => {
             let unsigned = signetvault_core::fees::rbf(&mut store.wallet, txid, sat_vb)?;
             store.persist()?;
+            store.record_fee_bump(&unsigned, BumpKind::Rbf, txid)?;
             write_new(&output, &unsigned.to_string())?;
         }
         Command::Cpfp {
@@ -203,12 +207,14 @@ fn main() -> Result<()> {
         } => {
             let unsigned = signetvault_core::fees::cpfp(&mut store.wallet, txid, sat_vb)?;
             store.persist()?;
+            store.record_fee_bump(&unsigned, BumpKind::Cpfp, txid)?;
             write_new(&output, &unsigned.to_string())?;
         }
         Command::Privacy => println!(
             "{}",
             serde_json::to_string_pretty(&signetvault_core::privacy::analyze(&store.wallet))?
         ),
+        Command::History => println!("{}", serde_json::to_string_pretty(&store.activity()?)?),
         Command::Keygen { .. }
         | Command::Init { .. }
         | Command::Estimate { .. }
