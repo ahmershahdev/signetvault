@@ -104,6 +104,8 @@ textarea { min-height: 86px; resize: vertical; font-family: var(--mono); font-si
 .signers span { color: var(--muted); }
 .privacy ul { margin-top: 14px; }
 .privacy li svg { flex: 0 0 auto; }
+.privacy li > div { min-width: 0; }
+.privacy li p { overflow-wrap: anywhere; }
 .privacy li code { display: block; margin-top: 5px; color: var(--muted); font-size: .8rem; }
 .empty { display: flex; gap: 10px; align-items: center; padding: 15px; margin-top: 14px; border: 1px dashed var(--line); border-radius: 9px; }
 
