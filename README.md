@@ -1,9 +1,43 @@
+<p align="center">
+  <img src="web/public/signetvault-mark.png" width="88" height="88" alt="SignetVault logo">
+</p>
+
 # SignetVault
 
-SignetVault coordinates 2-of-3 native SegWit multisig payments on Bitcoin signet
-and regtest. BDK manages the public descriptor wallet. Three independent signers
-keep their own keys and exchange Base64 PSBTs with a coordinator. Any two can
-authorize a spend.
+SignetVault is a local dashboard and Rust CLI for coordinating 2-of-3 native
+SegWit multisig payments on Bitcoin Signet and regtest. BDK manages the public
+descriptor wallet. Three independent signers keep their own private keys and
+exchange Base64 PSBTs with a coordinator. Any two can authorize a spend.
+
+[Quick start](#run-the-dashboard) · [Architecture](#architecture) ·
+[Payment walkthrough](#coordinate-a-payment) · [HTTP API](#http-api) ·
+[GitHub Wiki](https://github.com/ahmershahdev/signetvault/wiki)
+
+## Dashboard preview
+
+![SignetVault dashboard on regtest showing balance, receive and send actions, and descriptor backup](docs/images/dashboard.png)
+
+[View the mobile dashboard](docs/images/mobile.png). Both screenshots show a funded local regtest demo.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Browser["React dashboard"] --> API["Local Axum coordinator"]
+    CLI["Rust CLI"] --> Wallet["BDK descriptor wallet"]
+    API --> Wallet
+    Wallet --> SQLite[("SQLite wallet and activity")]
+    Wallet --> Chain["Bitcoin Core or Signet Esplora"]
+    Wallet --> Draft["Base64 PSBT"]
+    Draft --> SignerA["Independent signer A"]
+    Draft --> SignerB["Independent signer B"]
+    SignerA --> Combine["Combine and verify approvals"]
+    SignerB --> Combine
+    Combine --> Wallet
+```
+
+The diagram shows the two signers involved in a single payment. A third signer
+participates in the vault and can substitute for either one.
 
 | Component | Responsibilities |
 | --- | --- |
@@ -11,6 +45,43 @@ authorize a spend.
 | `cli` | Offline signer, wallet persistence, and Bitcoin Core or Esplora synchronization |
 | `api` | Loopback-only Axum coordinator |
 | `web` | React dashboard for wallet setup, payments, signatures, fee bumps, and privacy findings |
+
+### Wallet data model
+
+The ERD shows the logical model behind the history view and public descriptor
+backup. BDK persists descriptors, indexes, and chain data in SQLite.
+SignetVault joins the BDK transaction graph with submission and fee-bump
+metadata in `signetvault_activity` by transaction ID. Approvals are part of
+the stored submission JSON. Fee-bump relationships reference the parent
+transaction ID and are resolved by the application.
+
+```mermaid
+erDiagram
+    VAULT ||--|{ KEYCHAIN : tracks
+    VAULT ||--o{ ACTIVITY : shows
+    ACTIVITY ||--o{ APPROVAL : records
+    ACTIVITY o|--o{ ACTIVITY : fee_bumps
+    VAULT {
+        string network
+    }
+    KEYCHAIN {
+        string role
+        string public_descriptor
+        integer last_revealed_index
+    }
+    ACTIVITY {
+        string txid PK
+        string status
+        integer confirmations
+        integer sent_sats
+        integer received_sats
+        integer fee_sats
+    }
+    APPROVAL {
+        string fingerprint
+        integer signed_inputs
+    }
+```
 
 ## Run the dashboard
 
@@ -174,6 +245,12 @@ npm --prefix web run build
 
 The regtest suite starts its own Bitcoin Core node. Put `bitcoind` on your
 `PATH` or set `BITCOIND_EXE` to an absolute path to the executable.
+
+## Documentation and source
+
+- [GitHub repository](https://github.com/ahmershahdev/signetvault) is the canonical source.
+- [GitHub Wiki](https://github.com/ahmershahdev/signetvault/wiki) explains the demo, independent signing, and architecture.
+- [llms.txt](llms.txt) indexes the documentation. [llms-full.txt](llms-full.txt) collects the operating reference in one file.
 
 ## Project policies
 
