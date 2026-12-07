@@ -54,9 +54,19 @@ main { width: min(100%, 1350px); margin: 0 auto; padding: 39px clamp(18px, 4vw, 
 .workflow { display: grid; gap: 8px; margin: 14px 0 20px; padding: 14px 16px 14px 36px; color: var(--muted); background: #111a14; border: 1px solid #2b3d2e; border-radius: 12px; line-height: 1.5; }
 .workflow li { border: 0; padding-left: 4px; }
 .workflow li::marker { color: var(--accent); font-weight: 650; }
-.panel > p + form { margin-top: 14px; }
 .recovery { margin-top: 18px; }
 .recovery h3 + p, .recovery h2 + p { margin: 8px 0 12px; }
+.history-list { list-style: none; padding: 0; margin: 18px 0 0; }
+.history-list > li { padding: 16px 0; border-top: 1px solid var(--line); scroll-margin-top: 16px; }
+.history-head, .history-details { display: flex; gap: 8px 20px; flex-wrap: wrap; align-items: center; }
+.history-head time, .history-details { color: var(--muted); font-size: .83rem; }
+.history-status { color: var(--accent); font-weight: 600; }
+.history-id { display: block; margin: 8px 0; }
+.history-details strong { color: #edf2eb; }
+.history-list a { color: var(--accent); text-decoration: underline; }
+.history-list p { overflow-wrap: anywhere; margin-top: 6px; }
+.approval { display: inline-block; margin: 0 2px; padding: 0 5px; border: 1px solid var(--line); border-radius: 4px; }
+.panel > p + form { margin-top: 14px; }
 input::placeholder, textarea::placeholder { color: #929c93; opacity: 1; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #404941; border-radius: 9px; background: #252a25; color: #eef3eb; padding: 9px 13px; min-height: 40px; font-size: .84rem; font-weight: 650; line-height: 1.15; }
 .button:hover:not(:disabled) { background: #333c31; }
@@ -126,7 +136,7 @@ textarea { min-height: 86px; resize: vertical; font-family: var(--mono); font-si
 @media (max-width: 610px) {
   .shell { display: block; }
   .sidebar { position: static; height: auto; gap: 14px; padding: 15px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .sidebar nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .sidebar nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nav { justify-content: center; padding: 8px 3px; gap: 5px; font-size: .77rem; }
   .nav svg { width: 13px; }
   .sidebar-footer { display: none; }

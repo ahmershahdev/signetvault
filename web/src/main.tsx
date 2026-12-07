@@ -1,19 +1,22 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Activity, ArrowDownLeft, ArrowUpRight, Blocks, Check, CircleAlert, Copy, Download, Eye, Layers3, RefreshCw, Shield, Upload } from 'lucide-react'
-import { type Privacy, type Review, type Status, request } from './api'
+import { Activity, ArrowDownLeft, ArrowUpRight, Blocks, Check, CircleAlert, Copy, Download, Eye, History as HistoryIcon, Layers3, RefreshCw, Shield, Upload } from 'lucide-react'
+import { type Activity as ActivityEntry, type Privacy, type Review, type Status, request } from './api'
+import { History } from './History'
 import './styles.css'
 
-type Page = 'Overview' | 'Transactions' | 'Privacy'
+type Page = 'Overview' | 'Transactions' | 'Privacy' | 'History'
 const navigation = [
   { label: 'Overview', Icon: Blocks },
   { label: 'Transactions', Icon: Layers3 },
+  { label: 'History', Icon: HistoryIcon },
   { label: 'Privacy', Icon: Eye },
 ] as const
 const number = new Intl.NumberFormat('en-US')
 const pageHelp: Record<Page, string> = {
   Overview: 'Receive test bitcoin, sync your wallet, and track when funds become spendable.',
   Transactions: 'Build a payment, review it with your signers, then combine their approvals.',
+  History: 'Track confirmations, verified signer approvals, and links between payments and fee bumps.',
   Privacy: 'See which patterns in your wallet history may be visible to an observer.',
 }
 
@@ -34,6 +37,7 @@ function App() {
   const [message, setMessage] = useState('')
   const [address, setAddress] = useState('')
   const [privacy, setPrivacy] = useState<Privacy>()
+  const [history, setHistory] = useState<ActivityEntry[]>()
   const [draft, setDraft] = useState('')
   const [partial, setPartial] = useState('')
   const [review, setReview] = useState<Review>()
@@ -70,6 +74,9 @@ function App() {
     setMessage('')
     if (next === 'Privacy' && wallet) {
       void run(async () => setPrivacy(await request<Privacy>('privacy')))
+    }
+    if (next === 'History' && wallet) {
+      void run(async () => setHistory(await request<ActivityEntry[]>('history')))
     }
   }
 
@@ -114,13 +121,14 @@ function App() {
       <main>
         <div className="heading">
           <div>
-            <h1>{page === 'Overview' ? 'Wallet overview' : page === 'Privacy' ? 'Privacy analysis' : 'Transactions'}</h1>
+            <h1>{page === 'Overview' ? 'Wallet overview' : page === 'Privacy' ? 'Privacy analysis' : page}</h1>
             <p className="heading-help">{pageHelp[page]}</p>
           </div>
           {wallet && <button className="button" disabled={busy} onClick={() => void run(async () => {
             await request('sync', {})
             await refresh()
             if (page === 'Privacy') setPrivacy(await request<Privacy>('privacy'))
+            if (page === 'History') setHistory(await request<ActivityEntry[]>('history'))
             setMessage('Wallet synced')
           })}><RefreshCw size={16} /> Sync wallet</button>}
         </div>
@@ -205,6 +213,7 @@ function App() {
             })}><Download size={16} /> Export backup</button>
           </section>
         </>}
+        {wallet && page === 'History' && <History entries={history} />}
         {wallet && page === 'Transactions' && <div className="transaction-page">
           <section className="panel">
             <h2>New payment</h2>

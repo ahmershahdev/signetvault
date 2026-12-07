@@ -37,3 +37,15 @@ export async function request<T>(route: string, body?: object): Promise<T> {
   }
   return JSON.parse(text) as T
 }
+export type Activity = {
+  id: string
+  status: 'confirmed' | 'pending' | 'submitted' | 'replaced' | 'inactive'
+  timestamp: number | null
+  confirmations: number
+  sent_sats: number
+  received_sats: number
+  fee_sats: number | null
+  verified_approvals: { fingerprint: string; signed_inputs: number }[]
+  fee_bump: { kind: 'rbf' | 'cpfp'; parent: string } | null
+  replaced_by: string | null
+}
