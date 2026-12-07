@@ -89,7 +89,9 @@ fn coordinator_and_fee_bumps() -> Result<()> {
     let recipient = Address::p2wsh(&ScriptBuf::from_bytes(vec![0x52, 0x75, 0x51]), network);
     rpc.generate_to_address(2, &receive)?;
     rpc.generate_to_address(101, &miner)?;
+    let height = u32::try_from(rpc.get_block_count()?)?;
     chain.sync(&mut store)?;
+    assert_eq!(store.status().height, height);
     assert_eq!(store.status().confirmed_sats, 10_000_000_000);
     assert!(
         privacy::analyze(&store.wallet)
@@ -100,7 +102,7 @@ fn coordinator_and_fee_bumps() -> Result<()> {
 
     drop(store);
     let mut store = Store::open(&path, network)?;
-    assert_eq!(store.status().height, 103);
+    assert_eq!(store.status().height, height);
     assert_ne!(store.receive()?, receive.to_string());
     assert!(build_payment(&mut store.wallet, &recipient.to_string(), 1, 2).is_err());
     assert!(build_payment(&mut store.wallet, &recipient.to_string(), 11_000_000_000, 2).is_err());
