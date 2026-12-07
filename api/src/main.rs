@@ -12,7 +12,7 @@ use axum::{
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use signetvault_cli::{Chain, ChainArgs, Store, read_key, write_new};
+use signetvault_cli::{Chain, ChainArgs, DescriptorBackup, Store, read_key, write_new};
 use signetvault_core::{
     bitcoin::{Network, Psbt, Txid, bip32::Xpub, consensus},
     build_payment, check_network, fees, finalize, generate_key, privacy, psbt,
@@ -62,6 +62,8 @@ fn router(config: Arc<Config>) -> Router {
     } else {
         common
             .route("/api/privacy", get(privacy_report))
+            .route("/api/backup", get(backup))
+            .route("/api/restore", post(restore))
             .route("/api/receive", post(receive))
             .route("/api/sync", post(sync))
             .route("/api/build", post(build))
@@ -341,6 +343,17 @@ async fn cpfp(State(config): State<Arc<Config>>, Json(request): Json<FeeBump>) -
 
 async fn privacy_report(State(config): State<Arc<Config>>) -> ApiResult {
     run(move || Ok(privacy::analyze(&config.store()?.wallet))).await
+}
+
+async fn backup(State(config): State<Arc<Config>>) -> ApiResult {
+    run(move || Ok(config.store()?.backup())).await
+}
+
+async fn restore(
+    State(config): State<Arc<Config>>,
+    Json(backup): Json<DescriptorBackup>,
+) -> ApiResult {
+    run(move || Ok(Store::restore(&config.wallet, config.network, backup)?.status())).await
 }
 
 #[cfg(test)]

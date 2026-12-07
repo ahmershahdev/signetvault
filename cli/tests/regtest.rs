@@ -93,6 +93,24 @@ fn coordinator_and_fee_bumps() -> Result<()> {
     chain.sync(&mut store)?;
     assert_eq!(store.status().height, height);
     assert_eq!(store.status().confirmed_sats, 10_000_000_000);
+    let mut restored =
+        Store::restore(&dir.path().join("restored.sqlite"), network, store.backup())?;
+    assert_eq!(
+        restored
+            .wallet
+            .peek_address(KeychainKind::External, 0)
+            .address,
+        receive
+    );
+    chain.sync(&mut restored)?;
+    assert_eq!(
+        restored.status().confirmed_sats,
+        store.status().confirmed_sats
+    );
+    assert_eq!(
+        restored.wallet.transactions().count(),
+        store.wallet.transactions().count()
+    );
     assert!(
         privacy::analyze(&store.wallet)
             .findings

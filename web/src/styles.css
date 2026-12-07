@@ -55,6 +55,8 @@ main { width: min(100%, 1350px); margin: 0 auto; padding: 39px clamp(18px, 4vw, 
 .workflow li { border: 0; padding-left: 4px; }
 .workflow li::marker { color: var(--accent); font-weight: 650; }
 .panel > p + form { margin-top: 14px; }
+.recovery { margin-top: 18px; }
+.recovery h3 + p, .recovery h2 + p { margin: 8px 0 12px; }
 input::placeholder, textarea::placeholder { color: #929c93; opacity: 1; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #404941; border-radius: 9px; background: #252a25; color: #eef3eb; padding: 9px 13px; min-height: 40px; font-size: .84rem; font-weight: 650; line-height: 1.15; }
 .button:hover:not(:disabled) { background: #333c31; }

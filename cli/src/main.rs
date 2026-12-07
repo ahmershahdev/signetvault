@@ -33,6 +33,12 @@ enum Command {
         #[arg(num_args = 3)]
         keys: Vec<Xpub>,
     },
+    Backup {
+        output: PathBuf,
+    },
+    Restore {
+        input: PathBuf,
+    },
     Receive,
     Status,
     Sync,
@@ -96,6 +102,11 @@ fn main() -> Result<()> {
             Store::init(&args.wallet, args.network, keys)?;
             return Ok(());
         }
+        Command::Restore { input } => {
+            let backup = serde_json::from_reader(std::fs::File::open(input)?)?;
+            Store::restore(&args.wallet, args.network, backup)?;
+            return Ok(());
+        }
         Command::Estimate { blocks } => {
             println!(
                 "{}",
@@ -110,6 +121,9 @@ fn main() -> Result<()> {
     match args.command {
         Command::Receive => println!("{}", store.receive()?),
         Command::Status => println!("{}", serde_json::to_string_pretty(&store.status())?),
+        Command::Backup { output } => {
+            write_new(&output, &serde_json::to_string_pretty(&store.backup())?)?;
+        }
         Command::Sync => {
             Chain::connect(args.network, &args.chain)?.sync(&mut store)?;
             println!("{}", serde_json::to_string_pretty(&store.status())?);
@@ -195,7 +209,10 @@ fn main() -> Result<()> {
             "{}",
             serde_json::to_string_pretty(&signetvault_core::privacy::analyze(&store.wallet))?
         ),
-        Command::Keygen { .. } | Command::Init { .. } | Command::Estimate { .. } => unreachable!(),
+        Command::Keygen { .. }
+        | Command::Init { .. }
+        | Command::Estimate { .. }
+        | Command::Restore { .. } => unreachable!(),
     }
     Ok(())
 }

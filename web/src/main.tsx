@@ -41,6 +41,7 @@ function App() {
   const [raw, setRaw] = useState('')
   const [broadcastId, setBroadcastId] = useState('')
   const file = useRef<HTMLInputElement>(null)
+  const backupFile = useRef<HTMLInputElement>(null)
   const wallet = status?.initialized ? status.wallet : undefined
   const network = wallet?.network ?? (status?.initialized === false ? status.network : undefined)
 
@@ -148,6 +149,22 @@ function App() {
             {[1, 2, 3].map(index => <label key={index}>Signer {index} public key<input name={`key${index}`} required placeholder="tpub…" spellCheck={false} /></label>)}
             <button className="button primary" disabled={busy}>Create vault <ArrowUpRight size={17} /></button>
           </form>
+          <div className="recovery">
+            <h3>Restore a vault</h3>
+            <p>Import a descriptor backup, then sync to rebuild wallet history.</p>
+            <input type="file" accept=".json,application/json" hidden ref={backupFile} onChange={(event) => {
+              const selected = event.target.files?.[0]
+              event.target.value = ''
+              if (selected) void run(async () => {
+                const contents: unknown = JSON.parse(await selected.text())
+                if (!contents || typeof contents !== 'object' || Array.isArray(contents)) throw new Error('Select a SignetVault JSON backup.')
+                await request('restore', contents)
+                await refresh()
+                setMessage('Vault restored. Sync to rebuild its history.')
+              })
+            }} />
+            <button type="button" className="button" disabled={busy} onClick={() => backupFile.current?.click()}><Upload size={16} /> Import backup</button>
+          </div>
         </section>}
         {wallet && page === 'Overview' && <>
           <section className="balance">
@@ -179,6 +196,14 @@ function App() {
               ['Block height', number.format(wallet.height)],
             ].map(([label, value]) => <section className="panel stat" key={label}><span>{label}</span><strong>{value}</strong></section>)}
           </div>
+          <section className="panel recovery">
+            <h2>Descriptor backup</h2>
+            <p>Save the public vault policy and address progress for wallet recovery. Each signer keeps a separate copy of their private key.</p>
+            <button className="button" disabled={busy} onClick={() => void run(async () => {
+              const backup = await request<object>('backup')
+              download('signetvault-descriptors.json', JSON.stringify(backup, null, 2))
+            })}><Download size={16} /> Export backup</button>
+          </section>
         </>}
         {wallet && page === 'Transactions' && <div className="transaction-page">
           <section className="panel">

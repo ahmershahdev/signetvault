@@ -78,6 +78,25 @@ signetvault privacy
 each input. `finalize` emits raw transaction hex. `broadcast` takes the combined
 PSBT and validates it again before submitting the finalized transaction.
 
+## Back up and recover a vault
+
+Use **Export backup** on the wallet overview, or run
+`signetvault backup vault-descriptors.json`. The JSON contains the two public
+descriptors, their network, and the highest revealed address on each keychain.
+Save it again as you reveal addresses.
+
+Use **Import backup** during setup or restore to a fresh wallet database and
+then sync to rebuild chain history.
+
+```sh
+signetvault --wallet restored.sqlite restore vault-descriptors.json
+signetvault --wallet restored.sqlite sync
+```
+
+Store private signer keys separately. A descriptor backup restores the public
+wallet policy, address progress, and chain history after sync. Keep the original
+wallet database to preserve submission and signer-approval records.
+
 ## HTTP API
 
 The local coordinator serves JSON under `/api`. POST requests use
@@ -87,7 +106,9 @@ and combine signatures.
 | Method | Path | JSON body |
 | --- | --- | --- |
 | GET | `/api/status`, `/api/privacy` | |
+| GET | `/api/backup` | |
 | POST | `/api/init` | `{"keys":["TPUB_A","TPUB_B","TPUB_C"]}` |
+| POST | `/api/restore` | Descriptor backup JSON |
 | POST | `/api/receive`, `/api/sync` | `{}` |
 | POST | `/api/build` | `{"address":"ADDRESS","sats":10000,"sat_vb":2}` |
 | POST | `/api/review`, `/api/finalize`, `/api/broadcast` | `{"psbt":"BASE64"}` |

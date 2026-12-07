@@ -41,8 +41,16 @@ impl Store {
             backup.network == network,
             "backup network differs from wallet network"
         );
-        let receive: ExtendedDescriptor = backup.receive_descriptor.parse()?;
-        let change: ExtendedDescriptor = backup.change_descriptor.parse()?;
+        let receive: ExtendedDescriptor = backup
+            .receive_descriptor
+            .parse()
+            .ok()
+            .context("invalid public receive descriptor")?;
+        let change: ExtendedDescriptor = backup
+            .change_descriptor
+            .parse()
+            .ok()
+            .context("invalid public change descriptor")?;
         let mut keys = Vec::new();
         let public = receive.for_each_key(|key| {
             if let DescriptorPublicKey::XPub(key) = key {
@@ -105,6 +113,11 @@ mod tests {
         original.wallet.reveal_next_address(KeychainKind::Internal);
         let json = serde_json::to_string(&original.backup())?;
         assert!(!json.contains("tprv"));
+        let mut invalid = original.backup();
+        let (secret, _) = generate_key(network)?;
+        invalid.receive_descriptor = format!("wpkh({secret}/0/*)");
+        assert!(Store::restore(&target, network, invalid).is_err());
+        assert!(!target.exists());
         assert!(Store::restore(&target, Network::Signet, serde_json::from_str(&json)?).is_err());
         let mut restored = Store::restore(&target, network, serde_json::from_str(&json)?)?;
         assert_eq!(restored.receive()?, original.receive()?);
