@@ -4,7 +4,7 @@ use anyhow::{Context, ensure};
 use axum::{
     Json, Router,
     extract::{Request, State},
-    http::{StatusCode, header, uri::Authority},
+    http::{HeaderValue, StatusCode, header, uri::Authority},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -12,7 +12,7 @@ use axum::{
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use signetvault_cli::{Chain, ChainArgs, Store, read_key, write_new};
+use signetvault_cli::{BumpKind, Chain, ChainArgs, DescriptorBackup, Store, read_key, write_new};
 use signetvault_core::{
     bitcoin::{Network, Psbt, Txid, bip32::Xpub, consensus},
     build_payment, check_network, fees, finalize, generate_key, privacy, psbt,
@@ -62,6 +62,9 @@ fn router(config: Arc<Config>) -> Router {
     } else {
         common
             .route("/api/privacy", get(privacy_report))
+            .route("/api/history", get(history))
+            .route("/api/backup", get(backup))
+            .route("/api/restore", post(restore))
             .route("/api/receive", post(receive))
             .route("/api/sync", post(sync))
             .route("/api/build", post(build))
@@ -97,17 +100,31 @@ async fn local_request(request: Request, next: Next) -> Response {
             .and_then(|origin| origin.strip_prefix("http://"))
             == host.as_ref().map(Authority::as_str)
     });
-    if !allowed || !origin_allowed {
+    let cross_site = headers
+        .get("sec-fetch-site")
+        .is_some_and(|site| site == "cross-site");
+    if !allowed || !origin_allowed || cross_site {
         return StatusCode::FORBIDDEN.into_response();
     }
     let api_response = request.uri().path().starts_with("/api/");
     let mut response = next.run(request).await;
+    let headers = response.headers_mut();
     if api_response {
-        response.headers_mut().insert(
-            header::CACHE_CONTROL,
-            axum::http::HeaderValue::from_static("no-store"),
-        );
+        headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    headers.insert(
+        "x-robots-tag",
+        HeaderValue::from_static("noindex, nofollow"),
+    );
+    headers.insert(
+        "content-security-policy",
+        HeaderValue::from_static("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"),
+    );
     response
 }
 
@@ -277,9 +294,7 @@ async fn finalize_psbt(
 async fn broadcast(State(config): State<Arc<Config>>, Json(package): Json<Package>) -> ApiResult {
     run(move || {
         let store = config.store()?;
-        let txid = config
-            .chain()?
-            .broadcast(&store.wallet, package.psbt.trim().parse()?)?;
+        let txid = store.broadcast_recorded(&config.chain()?, package.psbt.trim().parse()?)?;
         Ok(json!({ "txid": txid }))
     })
     .await
@@ -306,27 +321,44 @@ struct FeeBump {
 async fn fee_bump(
     config: Arc<Config>,
     request: FeeBump,
+    kind: BumpKind,
     draft: fn(&mut signetvault_core::Wallet, Txid, u64) -> anyhow::Result<Psbt>,
 ) -> ApiResult {
     run(move || {
         let mut store = config.store()?;
         let psbt = draft(&mut store.wallet, request.txid, request.sat_vb)?;
         store.persist()?;
+        store.record_fee_bump(&psbt, kind, request.txid)?;
         Ok(json!({ "psbt": psbt.to_string() }))
     })
     .await
 }
 
 async fn rbf(State(config): State<Arc<Config>>, Json(request): Json<FeeBump>) -> ApiResult {
-    fee_bump(config, request, fees::rbf).await
+    fee_bump(config, request, BumpKind::Rbf, fees::rbf).await
 }
 
 async fn cpfp(State(config): State<Arc<Config>>, Json(request): Json<FeeBump>) -> ApiResult {
-    fee_bump(config, request, fees::cpfp).await
+    fee_bump(config, request, BumpKind::Cpfp, fees::cpfp).await
 }
 
 async fn privacy_report(State(config): State<Arc<Config>>) -> ApiResult {
     run(move || Ok(privacy::analyze(&config.store()?.wallet))).await
+}
+
+async fn history(State(config): State<Arc<Config>>) -> ApiResult {
+    run(move || config.store()?.activity()).await
+}
+
+async fn backup(State(config): State<Arc<Config>>) -> ApiResult {
+    run(move || Ok(config.store()?.backup())).await
+}
+
+async fn restore(
+    State(config): State<Arc<Config>>,
+    Json(backup): Json<DescriptorBackup>,
+) -> ApiResult {
+    run(move || Ok(Store::restore(&config.wallet, config.network, backup)?.status())).await
 }
 
 #[cfg(test)]
@@ -337,6 +369,45 @@ mod tests {
         http::Request,
     };
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn local_responses_prevent_indexing_and_framing() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let app = router(Arc::new(Config {
+            network: Network::Regtest,
+            wallet: dir.path().join("vault.sqlite"),
+            bind: "127.0.0.1:3000".parse()?,
+            web: dir.path().to_owned(),
+            signer_key: None,
+            chain: ChainArgs {
+                rpc_url: None,
+                rpc_cookie: None,
+            },
+        }));
+        let request = || {
+            Request::builder()
+                .uri("/api/status")
+                .header(header::HOST, "127.0.0.1:3000")
+        };
+        let local = app.clone().oneshot(request().body(Body::empty())?).await?;
+        assert_eq!(local.status(), StatusCode::OK);
+        assert_eq!(local.headers()["x-robots-tag"], "noindex, nofollow");
+        assert_eq!(local.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(
+            local.headers()["content-security-policy"]
+                .to_str()?
+                .contains("frame-ancestors 'none'")
+        );
+        let foreign = app
+            .oneshot(
+                request()
+                    .header("sec-fetch-site", "cross-site")
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn setup_receive_and_reject_cross_origin() -> anyhow::Result<()> {

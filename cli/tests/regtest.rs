@@ -7,7 +7,7 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use bdk_bitcoind_rpc::bitcoincore_rpc::{Auth, Client, RpcApi};
-use signetvault_cli::{Chain, ChainArgs, Store};
+use signetvault_cli::{ActivityStatus, BumpKind, Chain, ChainArgs, Store};
 use signetvault_core::{
     KeychainKind, Wallet,
     bitcoin::{Address, Amount, Network, ScriptBuf},
@@ -87,12 +87,36 @@ fn coordinator_and_fee_bumps() -> Result<()> {
 
     let miner = Address::p2wsh(&ScriptBuf::from_bytes(vec![0x51]), network);
     let recipient = Address::p2wsh(&ScriptBuf::from_bytes(vec![0x52, 0x75, 0x51]), network);
-    rpc.generate_to_address(2, &receive)?;
-    rpc.generate_to_address(101, &miner)?;
-    let height = u32::try_from(rpc.get_block_count()?)?;
-    chain.sync(&mut store)?;
+    rpc.generate_to_address(2, &receive)
+        .context("fund the regtest vault")?;
+    for blocks in [20, 20, 20, 20, 21] {
+        rpc.generate_to_address(blocks, &miner)
+            .context("mature the regtest funding")?;
+    }
+    let height = u32::try_from(rpc.get_block_count().context("read the regtest tip")?)?;
+    chain.sync(&mut store).context("sync the funded vault")?;
     assert_eq!(store.status().height, height);
     assert_eq!(store.status().confirmed_sats, 10_000_000_000);
+    let mut restored =
+        Store::restore(&dir.path().join("restored.sqlite"), network, store.backup())?;
+    assert_eq!(
+        restored
+            .wallet
+            .peek_address(KeychainKind::External, 0)
+            .address,
+        receive
+    );
+    chain
+        .sync(&mut restored)
+        .context("sync the recovered vault")?;
+    assert_eq!(
+        restored.status().confirmed_sats,
+        store.status().confirmed_sats
+    );
+    assert_eq!(
+        restored.wallet.transactions().count(),
+        store.wallet.transactions().count()
+    );
     assert!(
         privacy::analyze(&store.wallet)
             .findings
@@ -132,7 +156,16 @@ fn coordinator_and_fee_bumps() -> Result<()> {
         assert_eq!(finalize(&store.wallet, combined)?.input.len(), 2);
     }
     let combined = psbt::combine(&store.wallet, second, first)?;
-    let original = chain.broadcast(&store.wallet, combined)?;
+    let original = store
+        .broadcast_recorded(&chain, combined)
+        .context("broadcast the original payment")?;
+    let submitted = store
+        .activity()?
+        .into_iter()
+        .find(|entry| entry.id == original)
+        .context("missing submission")?;
+    assert_eq!(submitted.status, ActivityStatus::Submitted);
+    assert_eq!(submitted.verified_approvals.len(), 2);
     chain.sync(&mut store)?;
     let report = privacy::analyze(&store.wallet);
     for kind in ["Common-input ownership", "Likely change", "Round amount"] {
@@ -148,7 +181,10 @@ fn coordinator_and_fee_bumps() -> Result<()> {
         output.script_pubkey == recipient.script_pubkey() && output.value.to_sat() == 6_000_000_000
     }));
     let replacement = psbt::sign(&offline, psbt::sign(&offline, replacement, &a)?, &c)?;
-    let replacement = chain.broadcast(&store.wallet, replacement)?;
+    store.record_fee_bump(&replacement, BumpKind::Rbf, original)?;
+    let replacement = store
+        .broadcast_recorded(&chain, replacement)
+        .context("broadcast the RBF replacement")?;
     chain.sync(&mut store)?;
     assert!(fees::cpfp(&mut store.wallet, replacement, 20_000_000).is_err());
 
@@ -174,9 +210,31 @@ fn coordinator_and_fee_bumps() -> Result<()> {
         (parent_fee + child_fee).to_sat() >= 15 * (parent.vsize() + child_tx.vsize()) as u64,
         "package below requested rate"
     );
-    let child = chain.broadcast(&store.wallet, child)?;
+    store.record_fee_bump(&child, BumpKind::Cpfp, replacement)?;
+    let child = store
+        .broadcast_recorded(&chain, child)
+        .context("broadcast the CPFP child")?;
     rpc.generate_to_address(1, &miner)?;
     chain.sync(&mut store)?;
+    drop(store);
+    let mut store = Store::open(&path, network)?;
+    let activity = store.activity()?;
+    let original_entry = activity
+        .iter()
+        .find(|entry| entry.id == original)
+        .context("missing replaced payment")?;
+    assert_eq!(original_entry.status, ActivityStatus::Replaced);
+    assert_eq!(original_entry.replaced_by, Some(replacement));
+    let child_entry = activity
+        .iter()
+        .find(|entry| entry.id == child)
+        .context("missing fee child")?;
+    assert_eq!(child_entry.status, ActivityStatus::Confirmed);
+    assert!(child_entry.confirmations > 0);
+    assert_eq!(
+        child_entry.fee_bump.context("missing child link")?.parent,
+        replacement
+    );
     assert!(
         store
             .wallet

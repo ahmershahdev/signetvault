@@ -1,3 +1,9 @@
+mod activity;
+mod backup;
+
+pub use activity::{ActivityStatus, BumpKind};
+pub use backup::DescriptorBackup;
+
 use std::{
     fs::{File, OpenOptions},
     path::{Path, PathBuf},
@@ -213,18 +219,23 @@ impl Chain {
     }
 
     pub fn broadcast(&self, wallet: &Wallet, psbt: Psbt) -> Result<Txid> {
+        let tx = finalize(wallet, psbt)?;
+        self.submit(wallet, &tx)?;
+        Ok(tx.compute_txid())
+    }
+
+    fn submit(&self, wallet: &Wallet, tx: &signetvault_core::bitcoin::Transaction) -> Result<()> {
         ensure!(
             wallet.network() == self.network,
             "chain and wallet network mismatch"
         );
-        let tx = finalize(wallet, psbt)?;
         match &self.backend {
-            Backend::Esplora(client) => client.broadcast(&tx)?,
+            Backend::Esplora(client) => client.broadcast(tx)?,
             Backend::Core(client) => {
-                client.send_raw_transaction(&tx)?;
+                client.send_raw_transaction(tx)?;
             }
         }
-        Ok(tx.compute_txid())
+        Ok(())
     }
 
     pub fn estimate(&self, blocks: u16) -> Result<u64> {

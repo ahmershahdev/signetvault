@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "demo": "node ../scripts/demo.mjs",
     "build": "tsc -b && vite build",
     "test": "node --test"
   },

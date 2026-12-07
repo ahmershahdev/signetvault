@@ -1,16 +1,24 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { Activity, ArrowDownLeft, ArrowUpRight, Blocks, Check, CircleAlert, Copy, Download, Eye, Layers3, RefreshCw, Shield, Upload } from 'lucide-react'
-import { type Privacy, type Review, type Status, request } from './api'
+import { Activity, ArrowDownLeft, ArrowUpRight, Blocks, Check, CircleAlert, Copy, Download, Eye, History as HistoryIcon, Layers3, RefreshCw, Shield, Upload } from 'lucide-react'
+import { type Activity as ActivityEntry, type Privacy, type Review, type Status, request } from './api'
+import { History } from './History'
 import './styles.css'
 
-type Page = 'Overview' | 'Transactions' | 'Privacy'
+type Page = 'Overview' | 'Transactions' | 'Privacy' | 'History'
 const navigation = [
   { label: 'Overview', Icon: Blocks },
   { label: 'Transactions', Icon: Layers3 },
+  { label: 'History', Icon: HistoryIcon },
   { label: 'Privacy', Icon: Eye },
 ] as const
 const number = new Intl.NumberFormat('en-US')
+const pageHelp: Record<Page, string> = {
+  Overview: 'Receive test bitcoin, sync your wallet, and track when funds become spendable.',
+  Transactions: 'Build a payment, review it with your signers, then combine their approvals.',
+  History: 'Track confirmations, verified signer approvals, and links between payments and fee bumps.',
+  Privacy: 'See which patterns in your wallet history may be visible to an observer.',
+}
 
 function download(name: string, value: string) {
   const url = URL.createObjectURL(new Blob([value + '\n'], { type: 'text/plain' }))
@@ -29,6 +37,7 @@ function App() {
   const [message, setMessage] = useState('')
   const [address, setAddress] = useState('')
   const [privacy, setPrivacy] = useState<Privacy>()
+  const [history, setHistory] = useState<ActivityEntry[]>()
   const [draft, setDraft] = useState('')
   const [partial, setPartial] = useState('')
   const [review, setReview] = useState<Review>()
@@ -36,6 +45,7 @@ function App() {
   const [raw, setRaw] = useState('')
   const [broadcastId, setBroadcastId] = useState('')
   const file = useRef<HTMLInputElement>(null)
+  const backupFile = useRef<HTMLInputElement>(null)
   const wallet = status?.initialized ? status.wallet : undefined
   const network = wallet?.network ?? (status?.initialized === false ? status.network : undefined)
 
@@ -65,6 +75,9 @@ function App() {
     if (next === 'Privacy' && wallet) {
       void run(async () => setPrivacy(await request<Privacy>('privacy')))
     }
+    if (next === 'History' && wallet) {
+      void run(async () => setHistory(await request<ActivityEntry[]>('history')))
+    }
   }
 
   async function inspect(psbt: string) {
@@ -92,7 +105,7 @@ function App() {
 
   return <div className="shell">
     <aside className="sidebar">
-      <a href="/" className="brand"><span className="brand-mark"><Shield size={21} /></span><span>Signet<span className="brand-accent">Vault</span></span></a>
+      <a href="/" className="brand"><img className="brand-mark" src="/signetvault-mark.png" width="40" height="40" alt="" /><span>Signet<span className="brand-accent">Vault</span></span></a>
       <nav aria-label="Workspace">
         {navigation.map(({ label, Icon }) => <button key={label} className={page === label ? 'nav active' : 'nav'} aria-current={page === label ? 'page' : undefined} onClick={() => select(label)} disabled={busy || (label !== 'Overview' && !wallet)}>
           <Icon size={17} /> {label}
@@ -107,11 +120,15 @@ function App() {
       </header>
       <main>
         <div className="heading">
-          <div><h1>{page === 'Overview' ? 'Wallet overview' : page === 'Privacy' ? 'Privacy analysis' : 'Transactions'}</h1></div>
+          <div>
+            <h1>{page === 'Overview' ? 'Wallet overview' : page === 'Privacy' ? 'Privacy analysis' : page}</h1>
+            <p className="heading-help">{pageHelp[page]}</p>
+          </div>
           {wallet && <button className="button" disabled={busy} onClick={() => void run(async () => {
             await request('sync', {})
             await refresh()
             if (page === 'Privacy') setPrivacy(await request<Privacy>('privacy'))
+            if (page === 'History') setHistory(await request<ActivityEntry[]>('history'))
             setMessage('Wallet synced')
           })}><RefreshCw size={16} /> Sync wallet</button>}
         </div>
@@ -123,7 +140,11 @@ function App() {
         {status && !wallet && <section className="panel setup">
           <Shield size={25} className="accent" />
           <h2>Set up your vault</h2>
-          <p>Create one key per signer with <code>signetvault keygen signer.key</code>. Enter the three public keys below and keep each key file with its signer.</p>
+          <ol className="workflow">
+            <li>Each signer runs <code>signetvault keygen signer.key</code> on their own machine.</li>
+            <li>Paste the three printed public keys below. Each signer keeps their private key file.</li>
+            <li>Create the vault, generate a receive address, and sync after sending it test bitcoin.</li>
+          </ol>
           <form onSubmit={(event) => {
             event.preventDefault()
             const fields = new FormData(event.currentTarget)
@@ -136,6 +157,22 @@ function App() {
             {[1, 2, 3].map(index => <label key={index}>Signer {index} public key<input name={`key${index}`} required placeholder="tpub…" spellCheck={false} /></label>)}
             <button className="button primary" disabled={busy}>Create vault <ArrowUpRight size={17} /></button>
           </form>
+          <div className="recovery">
+            <h3>Restore a vault</h3>
+            <p>Import a descriptor backup, then sync to rebuild wallet history.</p>
+            <input type="file" accept=".json,application/json" hidden ref={backupFile} onChange={(event) => {
+              const selected = event.target.files?.[0]
+              event.target.value = ''
+              if (selected) void run(async () => {
+                const contents: unknown = JSON.parse(await selected.text())
+                if (!contents || typeof contents !== 'object' || Array.isArray(contents)) throw new Error('Select a SignetVault JSON backup.')
+                await request('restore', contents)
+                await refresh()
+                setMessage('Vault restored. Sync to rebuild its history.')
+              })
+            }} />
+            <button type="button" className="button" disabled={busy} onClick={() => backupFile.current?.click()}><Upload size={16} /> Import backup</button>
+          </div>
         </section>}
         {wallet && page === 'Overview' && <>
           <section className="balance">
@@ -167,15 +204,25 @@ function App() {
               ['Block height', number.format(wallet.height)],
             ].map(([label, value]) => <section className="panel stat" key={label}><span>{label}</span><strong>{value}</strong></section>)}
           </div>
+          <section className="panel recovery">
+            <h2>Descriptor backup</h2>
+            <p>Save the public vault policy and address progress for wallet recovery. Each signer keeps a separate copy of their private key.</p>
+            <button className="button" disabled={busy} onClick={() => void run(async () => {
+              const backup = await request<object>('backup')
+              download('signetvault-descriptors.json', JSON.stringify(backup, null, 2))
+            })}><Download size={16} /> Export backup</button>
+          </section>
         </>}
+        {wallet && page === 'History' && <History entries={history} />}
         {wallet && page === 'Transactions' && <div className="transaction-page">
           <section className="panel">
             <h2>New payment</h2>
+            <p>Use a recipient on the selected test network. Estimate the rate for a six-block confirmation target.</p>
             <form onSubmit={(event) => void makeDraft(event, 'build')}>
-              <label>Recipient address<input name="address" required spellCheck={false} /></label>
+              <label>Recipient address<input name="address" placeholder={network === 'regtest' ? 'bcrt1…' : 'tb1…'} required spellCheck={false} /></label>
               <div className="form-row">
-                <label>Amount (sats)<input name="sats" required type="number" min="1" max="2100000000000000" /></label>
-                <label>Fee rate (sat/vB)<input required type="number" min="1" value={rate} onChange={event => setRate(event.target.value)} /></label>
+                <label>Amount (sats)<input name="sats" placeholder="10000" required type="number" min="1" max="2100000000000000" /></label>
+                <label>Fee rate (sat/vB)<input placeholder="2" required type="number" min="1" value={rate} onChange={event => setRate(event.target.value)} /></label>
               </div>
               <div className="actions">
                 <button className="button primary" disabled={busy}>Build PSBT <ArrowUpRight size={16} /></button>
@@ -189,12 +236,13 @@ function App() {
           </section>
           <section className="panel">
             <h2>Fee bump</h2>
+            <p>Use RBF to replace a pending payment, or CPFP to spend one of its wallet outputs at a higher package fee rate.</p>
             <form onSubmit={(event) => {
               const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')
               void makeDraft(event, action === 'cpfp' ? 'cpfp' : 'rbf')
             }}>
-              <label>Unconfirmed transaction ID<input name="txid" required pattern="[a-fA-F0-9]{64}" spellCheck={false} /></label>
-              <label>Target rate (sat/vB)<input name="bumpRate" required type="number" min="1" /></label>
+              <label>Unconfirmed transaction ID<input name="txid" placeholder="64-character transaction ID" required pattern="[a-fA-F0-9]{64}" spellCheck={false} /></label>
+              <label>Target rate (sat/vB)<input name="bumpRate" placeholder="8" required type="number" min="1" /></label>
               <div className="actions">
                 <button className="button" value="rbf" disabled={busy}>Build RBF replacement</button>
                 <button className="button" value="cpfp" disabled={busy}>Build CPFP child</button>
@@ -203,8 +251,12 @@ function App() {
           </section>
           <section className="panel coordination">
             <h2>PSBT coordination</h2>
-            <p>Review the draft with each signer, sign offline, then combine the returned PSBTs here.</p>
-            <label>Active PSBT<textarea value={draft} spellCheck={false} onChange={event => {
+            <ol className="workflow">
+              <li>Build or import a partially signed Bitcoin transaction (PSBT) and review its destinations, amounts, and fee.</li>
+              <li>Export it for two signers. Each signer reviews and signs a copy with their own key.</li>
+              <li>Import one signed copy, paste the other, then combine, finalize, and broadcast.</li>
+            </ol>
+            <label>Active PSBT<textarea value={draft} placeholder="Paste a Base64 PSBT beginning with cHNidP8…" spellCheck={false} onChange={event => {
               setDraft(event.target.value)
               setReview(undefined)
               setRaw('')
@@ -224,7 +276,7 @@ function App() {
               <button className="button" disabled={busy || !draft.trim()} onClick={() => void run(() => inspect(draft))}>Review</button>
               <button className="button" disabled={!draft.trim()} onClick={() => download('transaction.psbt', draft)}><Download size={16} /> Export PSBT</button>
             </div>
-            <label>Additional signed PSBT<textarea value={partial} onChange={event => setPartial(event.target.value)} spellCheck={false} /></label>
+            <label>Additional signed PSBT<textarea value={partial} placeholder="Paste the second signer’s Base64 PSBT" onChange={event => setPartial(event.target.value)} spellCheck={false} /></label>
             <button className="button" disabled={busy || !draft.trim() || !partial.trim()} onClick={() => void run(async () => {
               const result = await request<{ psbt: string }>('combine', { first: draft, second: partial })
               setDraft(result.psbt)
