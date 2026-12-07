@@ -132,7 +132,7 @@ ambiguous, especially for collaboratively built transactions.
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
-cargo test --locked -p signetvault-cli --test regtest -- --ignored
+cargo test --workspace --locked --test regtest -- --ignored
 npm --prefix web test
 npm --prefix web run build
 ```

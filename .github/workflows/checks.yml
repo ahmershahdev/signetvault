@@ -26,7 +26,7 @@ jobs:
           tar -xzf "$archive" bitcoin-30.2/bin/bitcoind
           echo "BITCOIND_EXE=$PWD/bitcoin-30.2/bin/bitcoind" >> "$GITHUB_ENV"
       - name: Run Bitcoin Core integration tests
-        run: cargo +stable test --locked -p signetvault-cli --test regtest -- --ignored
+        run: cargo +stable test --workspace --locked --test regtest -- --ignored
   web:
     runs-on: ubuntu-latest
     defaults:
