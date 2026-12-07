@@ -87,10 +87,14 @@ fn coordinator_and_fee_bumps() -> Result<()> {
 
     let miner = Address::p2wsh(&ScriptBuf::from_bytes(vec![0x51]), network);
     let recipient = Address::p2wsh(&ScriptBuf::from_bytes(vec![0x52, 0x75, 0x51]), network);
-    rpc.generate_to_address(2, &receive)?;
-    rpc.generate_to_address(101, &miner)?;
-    let height = u32::try_from(rpc.get_block_count()?)?;
-    chain.sync(&mut store)?;
+    rpc.generate_to_address(2, &receive)
+        .context("fund the regtest vault")?;
+    for blocks in [20, 20, 20, 20, 21] {
+        rpc.generate_to_address(blocks, &miner)
+            .context("mature the regtest funding")?;
+    }
+    let height = u32::try_from(rpc.get_block_count().context("read the regtest tip")?)?;
+    chain.sync(&mut store).context("sync the funded vault")?;
     assert_eq!(store.status().height, height);
     assert_eq!(store.status().confirmed_sats, 10_000_000_000);
     let mut restored =
@@ -102,7 +106,9 @@ fn coordinator_and_fee_bumps() -> Result<()> {
             .address,
         receive
     );
-    chain.sync(&mut restored)?;
+    chain
+        .sync(&mut restored)
+        .context("sync the recovered vault")?;
     assert_eq!(
         restored.status().confirmed_sats,
         store.status().confirmed_sats
@@ -150,7 +156,9 @@ fn coordinator_and_fee_bumps() -> Result<()> {
         assert_eq!(finalize(&store.wallet, combined)?.input.len(), 2);
     }
     let combined = psbt::combine(&store.wallet, second, first)?;
-    let original = store.broadcast_recorded(&chain, combined)?;
+    let original = store
+        .broadcast_recorded(&chain, combined)
+        .context("broadcast the original payment")?;
     let submitted = store
         .activity()?
         .into_iter()
@@ -174,7 +182,9 @@ fn coordinator_and_fee_bumps() -> Result<()> {
     }));
     let replacement = psbt::sign(&offline, psbt::sign(&offline, replacement, &a)?, &c)?;
     store.record_fee_bump(&replacement, BumpKind::Rbf, original)?;
-    let replacement = store.broadcast_recorded(&chain, replacement)?;
+    let replacement = store
+        .broadcast_recorded(&chain, replacement)
+        .context("broadcast the RBF replacement")?;
     chain.sync(&mut store)?;
     assert!(fees::cpfp(&mut store.wallet, replacement, 20_000_000).is_err());
 
@@ -201,7 +211,9 @@ fn coordinator_and_fee_bumps() -> Result<()> {
         "package below requested rate"
     );
     store.record_fee_bump(&child, BumpKind::Cpfp, replacement)?;
-    let child = store.broadcast_recorded(&chain, child)?;
+    let child = store
+        .broadcast_recorded(&chain, child)
+        .context("broadcast the CPFP child")?;
     rpc.generate_to_address(1, &miner)?;
     chain.sync(&mut store)?;
     drop(store);
