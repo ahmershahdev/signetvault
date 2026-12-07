@@ -18,6 +18,7 @@ Start a funded local regtest demo with `npm --prefix web run demo`. The command
 builds the dashboard and Rust binaries, starts Bitcoin Core, and prints a
 loopback URL and two signed sample PSBT files. Put `bitcoind` on your `PATH` or
 set `BITCOIND_EXE` to its absolute path. Use Ctrl+C to stop the demo.
+To reuse an existing dashboard build, run `npm --prefix web run demo -- --reuse-web`.
 
 Use stable Rust and Node.js 22. From the repository root, build the frontend and
 start the API.

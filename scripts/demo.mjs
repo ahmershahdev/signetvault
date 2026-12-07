@@ -21,13 +21,17 @@ function run(file, args, options = {}) {
 function build() {
   const npmRun = (args) => run(npm, ['--prefix', 'web', ...args], { shell: isWindows, stdio: 'inherit' })
   const web = join(root, 'web')
-  const installed = join(web, 'node_modules', '.package-lock.json')
-  const lock = join(web, 'package-lock.json')
-  if (!existsSync(installed) || statSync(installed).mtimeMs < statSync(lock).mtimeMs) {
-    console.log('Installing dashboard dependencies…')
-    npmRun(['ci', '--prefer-offline'])
+  if (process.argv.includes('--reuse-web')) {
+    if (!existsSync(join(web, 'dist', 'index.html'))) throw new Error('Build the dashboard before using --reuse-web.')
+  } else {
+    const installed = join(web, 'node_modules', '.package-lock.json')
+    const lock = join(web, 'package-lock.json')
+    if (!existsSync(installed) || statSync(installed).mtimeMs < statSync(lock).mtimeMs) {
+      console.log('Installing dashboard dependencies…')
+      npmRun(['ci', '--prefer-offline'])
+    }
+    npmRun(['run', 'build'])
   }
-  npmRun(['run', 'build'])
   run('cargo', ['build', '--workspace', '--locked'], { stdio: 'inherit' })
   const metadata = JSON.parse(run('cargo', ['metadata', '--format-version', '1', '--no-deps', '--locked']))
   return join(metadata.target_directory, 'debug')
