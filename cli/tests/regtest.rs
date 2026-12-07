@@ -37,7 +37,7 @@ impl RegtestNode {
             .arg(format!("-rpcport={port}"))
             .stdout(Stdio::null())
             .spawn()
-            .context("start Bitcoin Core; set BITCOIND_EXE or add bitcoind to PATH")?;
+            .context("could not start Bitcoin Core. Set BITCOIND_EXE or add bitcoind to PATH")?;
         let mut node = Self { child, data };
         let rpc_url = format!("http://127.0.0.1:{port}");
         let cookie = node.data.path().join("regtest").join(".cookie");

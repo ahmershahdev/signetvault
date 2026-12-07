@@ -26,7 +26,7 @@ pub fn cpfp(wallet: &mut Wallet, txid: Txid, sat_vb: u64) -> Result<Psbt> {
     let rate = fee_rate(sat_vb)?;
     let parent = wallet
         .get_tx(txid)
-        .context("parent is unknown; synchronize the wallet first")?;
+        .context("parent is unknown. Synchronize the wallet first")?;
     ensure!(
         parent.chain_position.is_unconfirmed(),
         "parent is already confirmed"

@@ -3,7 +3,7 @@ use std::{
     path::PathBuf,
 };
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use signetvault_cli::{Chain, ChainArgs, Store, read_key, read_psbt, write_new};
 use signetvault_core::{
@@ -30,9 +30,8 @@ enum Command {
         key: PathBuf,
     },
     Init {
-        first: Xpub,
-        second: Xpub,
-        third: Xpub,
+        #[arg(num_args = 3)]
+        keys: Vec<Xpub>,
     },
     Receive,
     Status,
@@ -89,12 +88,12 @@ fn main() -> Result<()> {
             println!("{public}");
             return Ok(());
         }
-        Command::Init {
-            first,
-            second,
-            third,
-        } => {
-            Store::init(&args.wallet, args.network, [first, second, third])?;
+        Command::Init { keys } => {
+            let keys = keys
+                .try_into()
+                .ok()
+                .context("init requires three public keys")?;
+            Store::init(&args.wallet, args.network, keys)?;
             return Ok(());
         }
         Command::Estimate { blocks } => {
