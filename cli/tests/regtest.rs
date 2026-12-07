@@ -1,0 +1,146 @@
+use anyhow::{Context, Result, ensure};
+use bdk_bitcoind_rpc::bitcoincore_rpc::{Auth, Client, RpcApi};
+use signetvault_cli::{Chain, ChainArgs, Store};
+use signetvault_core::{
+    KeychainKind, Wallet,
+    bitcoin::{Address, Amount, Network, ScriptBuf},
+    build_payment, descriptors, fees, finalize, generate_key, privacy, psbt,
+};
+
+#[test]
+#[ignore = "requires Bitcoin Core in PATH or BITCOIND_EXE"]
+fn coordinator_and_fee_bumps() -> Result<()> {
+    let node = corepc_node::Node::new(corepc_node::exe_path()?)?;
+    let rpc_url = node.rpc_url();
+    let cookie = node.params.cookie_file.clone();
+    let rpc = Client::new(&rpc_url, Auth::CookieFile(cookie.clone()))?;
+    let args = ChainArgs {
+        rpc_url: Some(rpc_url),
+        rpc_cookie: Some(cookie),
+    };
+    assert!(Chain::connect(Network::Bitcoin, &args).is_err());
+    assert!(Chain::connect(Network::Signet, &args).is_err());
+    let network = Network::Regtest;
+    let chain = Chain::connect(network, &args)?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("vault.sqlite");
+    let (a, first) = generate_key(network)?;
+    let (b, second) = generate_key(network)?;
+    let (c, third) = generate_key(network)?;
+    let public = [first, second, third];
+    let mut store = Store::init(&path, network, public)?;
+    let receive = store
+        .receive()?
+        .parse::<Address<_>>()?
+        .require_network(network)?;
+    let [external, internal] = descriptors(network, public)?;
+    let offline = Wallet::create(external, internal)
+        .network(network)
+        .create_wallet_no_persist()?;
+
+    let miner = Address::p2wsh(&ScriptBuf::from_bytes(vec![0x51]), network);
+    let recipient = Address::p2wsh(&ScriptBuf::from_bytes(vec![0x52, 0x75, 0x51]), network);
+    rpc.generate_to_address(2, &receive)?;
+    rpc.generate_to_address(101, &miner)?;
+    chain.sync(&mut store)?;
+    assert_eq!(store.status().confirmed_sats, 10_000_000_000);
+    assert!(
+        privacy::analyze(&store.wallet)
+            .findings
+            .iter()
+            .any(|finding| finding.kind == "Address reuse")
+    );
+
+    drop(store);
+    let mut store = Store::open(&path, network)?;
+    assert_eq!(store.status().height, 103);
+    assert_ne!(store.receive()?, receive.to_string());
+    assert!(build_payment(&mut store.wallet, &recipient.to_string(), 1, 2).is_err());
+    assert!(build_payment(&mut store.wallet, &recipient.to_string(), 11_000_000_000, 2).is_err());
+    let dust_change = build_payment(&mut store.wallet, &recipient.to_string(), 4_999_999_650, 2)?;
+    assert_eq!(dust_change.unsigned_tx.input.len(), 1);
+    assert_eq!(dust_change.unsigned_tx.output.len(), 1);
+
+    let draft = build_payment(&mut store.wallet, &recipient.to_string(), 6_000_000_000, 2)?;
+    assert_eq!(draft.inputs.len(), 2);
+    store.persist()?;
+    assert!(finalize(&store.wallet, draft.clone()).is_err());
+    let first = psbt::sign(&offline, draft.clone(), &a)?;
+    let second = psbt::sign(&offline, draft.clone(), &b)?;
+    let third = psbt::sign(&offline, draft.clone(), &c)?;
+    assert!(!psbt::review(&store.wallet, &first)?.ready);
+    let mut wrong_origin = draft.clone();
+    wrong_origin.inputs[0].bip32_derivation.clear();
+    assert!(psbt::sign(&offline, wrong_origin, &a).is_err());
+    let mut altered_recipient = first.clone();
+    altered_recipient.unsigned_tx.output[0].value -= Amount::from_sat(1);
+    assert!(psbt::review(&offline, &altered_recipient).is_err());
+    for (left, right) in [(&first, &second), (&second, &third), (&third, &first)] {
+        let combined = psbt::combine(&store.wallet, left.clone(), right.clone())?;
+        let reversed = psbt::combine(&store.wallet, right.clone(), left.clone())?;
+        assert_eq!(combined, reversed);
+        assert!(psbt::review(&store.wallet, &combined)?.ready);
+        assert_eq!(finalize(&store.wallet, combined)?.input.len(), 2);
+    }
+    let combined = psbt::combine(&store.wallet, second, first)?;
+    let original = chain.broadcast(&store.wallet, combined)?;
+    chain.sync(&mut store)?;
+    let report = privacy::analyze(&store.wallet);
+    for kind in ["Common-input ownership", "Likely change", "Round amount"] {
+        assert!(
+            report.findings.iter().any(|finding| finding.kind == kind),
+            "missing {kind}"
+        );
+    }
+
+    let replacement = fees::rbf(&mut store.wallet, original, 8)?;
+    assert!(replacement.fee()? > draft.fee()?);
+    assert!(replacement.unsigned_tx.output.iter().any(|output| {
+        output.script_pubkey == recipient.script_pubkey() && output.value.to_sat() == 6_000_000_000
+    }));
+    let replacement = psbt::sign(&offline, psbt::sign(&offline, replacement, &a)?, &c)?;
+    let replacement = chain.broadcast(&store.wallet, replacement)?;
+    chain.sync(&mut store)?;
+    assert!(fees::cpfp(&mut store.wallet, replacement, 20_000_000).is_err());
+
+    let parent = store
+        .wallet
+        .get_tx(replacement)
+        .context("missing replacement")?
+        .tx_node
+        .tx;
+    let parent_fee = store.wallet.calculate_fee(&parent)?;
+    let child = fees::cpfp(&mut store.wallet, replacement, 15)?;
+    assert_eq!(child.unsigned_tx.input[0].previous_output.txid, replacement);
+    assert_eq!(child.unsigned_tx.output.len(), 1);
+    assert!(
+        store
+            .wallet
+            .is_mine(child.unsigned_tx.output[0].script_pubkey.clone())
+    );
+    let child = psbt::sign(&offline, psbt::sign(&offline, child, &b)?, &c)?;
+    let child_fee = child.fee()?;
+    let child_tx = finalize(&store.wallet, child.clone())?;
+    ensure!(
+        (parent_fee + child_fee).to_sat() >= 15 * (parent.vsize() + child_tx.vsize()) as u64,
+        "package below requested rate"
+    );
+    let child = chain.broadcast(&store.wallet, child)?;
+    rpc.generate_to_address(1, &miner)?;
+    chain.sync(&mut store)?;
+    assert!(
+        store
+            .wallet
+            .get_tx(child)
+            .context("missing child")?
+            .chain_position
+            .is_confirmed()
+    );
+    assert!(fees::rbf(&mut store.wallet, replacement, 30).is_err());
+    assert!(fees::cpfp(&mut store.wallet, replacement, 30).is_err());
+    assert_eq!(
+        offline.peek_address(KeychainKind::External, 0).address,
+        receive
+    );
+    Ok(())
+}

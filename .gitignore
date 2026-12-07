@@ -34,5 +34,6 @@ rustc-ice-*.txt
 *.psbt
 *.psbt64
 /.signetvault/
+.signetvault-*
 /web/node_modules/
 /web/dist/
