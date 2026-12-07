@@ -105,13 +105,16 @@ function App() {
 
   return <div className="shell">
     <aside className="sidebar">
-      <a href="/" className="brand"><img className="brand-mark" src="/signetvault-mark.png" width="40" height="40" alt="" /><span>Signet<span className="brand-accent">Vault</span></span></a>
+      <a href="/" className="brand">
+        <img className="brand-mark" src="/signetvault-mark.png" width="40" height="40" alt="" />
+        <span className="brand-name">Signet<span className="brand-accent">Vault</span></span>
+      </a>
       <nav aria-label="Workspace">
         {navigation.map(({ label, Icon }) => <button key={label} className={page === label ? 'nav active' : 'nav'} aria-current={page === label ? 'page' : undefined} onClick={() => select(label)} disabled={busy || (label !== 'Overview' && !wallet)}>
           <Icon size={17} /> {label}
         </button>)}
       </nav>
-      <div className="sidebar-footer"><Shield size={15} /> 2-of-3 multisig</div>
+      <p className="signer-policy"><Shield size={15} aria-hidden="true" /> Any 2 of 3 signers can approve</p>
     </aside>
     <div className="workspace">
       <header className="topbar">
@@ -140,6 +143,7 @@ function App() {
         {status && !wallet && <section className="panel setup">
           <Shield size={25} className="accent" />
           <h2>Set up your vault</h2>
+          <p>Each payment needs approval from any two of the three signers.</p>
           <ol className="workflow">
             <li>Each signer runs <code>signetvault keygen signer.key</code> on their own machine.</li>
             <li>Paste the three printed public keys below. Each signer keeps their private key file.</li>
@@ -321,6 +325,13 @@ function App() {
           </li>)}</ul>}
         </section>}
       </main>
+      <footer className="site-footer">
+        <p>© 2026 Syed Ahmer Shah</p>
+        <div className="site-footer-links">
+          <a href="https://ahmershah.dev/">Owner website <span>ahmershah.dev</span></a>
+          <a href="mailto:support@ahmershah.dev">Support email <span>support@ahmershah.dev</span></a>
+        </div>
+      </footer>
     </div>
   </div>
 }
