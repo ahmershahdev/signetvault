@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -20,7 +20,13 @@ function run(file, args, options = {}) {
 
 function build() {
   const npmRun = (args) => run(npm, ['--prefix', 'web', ...args], { shell: isWindows, stdio: 'inherit' })
-  npmRun(['ci'])
+  const web = join(root, 'web')
+  const installed = join(web, 'node_modules', '.package-lock.json')
+  const lock = join(web, 'package-lock.json')
+  if (!existsSync(installed) || statSync(installed).mtimeMs < statSync(lock).mtimeMs) {
+    console.log('Installing dashboard dependencies…')
+    npmRun(['ci', '--prefer-offline'])
+  }
   npmRun(['run', 'build'])
   run('cargo', ['build', '--workspace', '--locked'], { stdio: 'inherit' })
   const metadata = JSON.parse(run('cargo', ['metadata', '--format-version', '1', '--no-deps', '--locked']))
