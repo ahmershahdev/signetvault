@@ -1,0 +1,44 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Rust
+        run: rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+      - run: cargo +stable fmt --all -- --check
+      - run: cargo +stable clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo +stable test --workspace --locked
+      - name: Install Bitcoin Core
+        run: |
+          release=https://bitcoincore.org/bin/bitcoin-core-30.2
+          archive=bitcoin-30.2-x86_64-linux-gnu.tar.gz
+          curl -fLsS --retry 3 -O "$release/$archive"
+          echo "6aa7bb4feb699c4c6262dd23e4004191f6df7f373b5d5978b5bcdd4bb72f75d8  $archive" | sha256sum --check --strict
+          tar -xzf "$archive" bitcoin-30.2/bin/bitcoind
+          echo "BITCOIND_EXE=$PWD/bitcoin-30.2/bin/bitcoind" >> "$GITHUB_ENV"
+      - name: Run Bitcoin Core integration tests
+        run: cargo +stable test --locked -p signetvault-cli --test regtest -- --ignored
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
