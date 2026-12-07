@@ -1,4 +1,11 @@
-use anyhow::{Context, Result, ensure};
+use std::{
+    net::TcpListener,
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+use anyhow::{Context, Result, bail, ensure};
 use bdk_bitcoind_rpc::bitcoincore_rpc::{Auth, Client, RpcApi};
 use signetvault_cli::{Chain, ChainArgs, Store};
 use signetvault_core::{
@@ -7,17 +14,57 @@ use signetvault_core::{
     build_payment, descriptors, fees, finalize, generate_key, privacy, psbt,
 };
 
+struct RegtestNode {
+    child: Child,
+    data: tempfile::TempDir,
+}
+
+impl Drop for RegtestNode {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl RegtestNode {
+    fn start() -> Result<(Self, Client, ChainArgs)> {
+        let data = tempfile::tempdir()?;
+        let port = TcpListener::bind(("127.0.0.1", 0))?.local_addr()?.port();
+        let executable = std::env::var_os("BITCOIND_EXE").unwrap_or_else(|| "bitcoind".into());
+        let child = Command::new(executable)
+            .args(["-regtest", "-listen=0", "-networkactive=0"])
+            .arg(format!("-datadir={}", data.path().display()))
+            .arg(format!("-rpcport={port}"))
+            .stdout(Stdio::null())
+            .spawn()
+            .context("start Bitcoin Core; set BITCOIND_EXE or add bitcoind to PATH")?;
+        let mut node = Self { child, data };
+        let rpc_url = format!("http://127.0.0.1:{port}");
+        let cookie = node.data.path().join("regtest").join(".cookie");
+        let deadline = Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Some(status) = node.child.try_wait()? {
+                bail!("Bitcoin Core exited during startup with {status}");
+            }
+            if let Ok(client) = Client::new(&rpc_url, Auth::CookieFile(cookie.clone()))
+                && client.get_block_count().is_ok()
+            {
+                let args = ChainArgs {
+                    rpc_url: Some(rpc_url),
+                    rpc_cookie: Some(cookie),
+                };
+                return Ok((node, client, args));
+            }
+            ensure!(Instant::now() < deadline, "Bitcoin Core RPC did not start");
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires Bitcoin Core in PATH or BITCOIND_EXE"]
 fn coordinator_and_fee_bumps() -> Result<()> {
-    let node = corepc_node::Node::new(corepc_node::exe_path()?)?;
-    let rpc_url = node.rpc_url();
-    let cookie = node.params.cookie_file.clone();
-    let rpc = Client::new(&rpc_url, Auth::CookieFile(cookie.clone()))?;
-    let args = ChainArgs {
-        rpc_url: Some(rpc_url),
-        rpc_cookie: Some(cookie),
-    };
+    let (_node, rpc, args) = RegtestNode::start()?;
     assert!(Chain::connect(Network::Bitcoin, &args).is_err());
     assert!(Chain::connect(Network::Signet, &args).is_err());
     let network = Network::Regtest;

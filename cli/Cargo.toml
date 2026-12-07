@@ -19,6 +19,3 @@ serde.workspace = true
 serde_json.workspace = true
 signetvault-core.workspace = true
 tempfile = "3"
-
-[dev-dependencies]
-corepc-node = { version = "0.12", features = ["30_2"] }
