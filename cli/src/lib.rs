@@ -18,7 +18,11 @@ use clap::Args;
 use serde::{Deserialize, Serialize};
 use signetvault_core::{
     KeychainKind, Wallet,
-    bitcoin::{Network, Psbt, Txid, bip32::Xpub, blockdata::constants::genesis_block},
+    bitcoin::{
+        Network, Psbt, Txid,
+        bip32::{Xpriv, Xpub},
+        blockdata::constants::genesis_block,
+    },
     check_network, descriptors, finalize,
 };
 
@@ -250,6 +254,14 @@ impl Chain {
 
 pub fn read_psbt(path: &Path) -> Result<Psbt> {
     Ok(std::fs::read_to_string(path)?.trim().parse()?)
+}
+
+pub fn read_key(path: &Path) -> Result<Xpriv> {
+    std::fs::read_to_string(path)?
+        .trim()
+        .parse()
+        .ok()
+        .context("invalid signer key file")
 }
 
 pub fn write_new(path: &Path, contents: &str) -> Result<()> {

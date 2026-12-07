@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 
-use anyhow::ensure;
+use anyhow::{Context, ensure};
 use axum::{
     Json, Router,
     extract::{Request, State},
@@ -12,10 +12,10 @@ use axum::{
 use clap::Parser;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use signetvault_cli::{Chain, ChainArgs, Store};
+use signetvault_cli::{Chain, ChainArgs, Store, read_key, write_new};
 use signetvault_core::{
     bitcoin::{Network, Psbt, Txid, bip32::Xpub, consensus},
-    build_payment, check_network, fees, finalize, privacy, psbt,
+    build_payment, check_network, fees, finalize, generate_key, privacy, psbt,
 };
 use tower_http::services::ServeDir;
 
@@ -30,6 +30,8 @@ struct Config {
     bind: SocketAddr,
     #[arg(long, default_value = "web/dist")]
     web: PathBuf,
+    #[arg(long, conflicts_with_all = ["rpc_url", "rpc_cookie"])]
+    signer_key: Option<PathBuf>,
     #[command(flatten)]
     chain: ChainArgs,
 }
@@ -49,22 +51,29 @@ async fn main() -> anyhow::Result<()> {
 }
 
 fn router(config: Arc<Config>) -> Router {
-    Router::new()
+    let common = Router::new()
         .route("/api/status", get(status))
-        .route("/api/privacy", get(privacy_report))
         .route("/api/init", post(init))
-        .route("/api/receive", post(receive))
-        .route("/api/sync", post(sync))
-        .route("/api/build", post(build))
-        .route("/api/review", post(review))
-        .route("/api/combine", post(combine))
-        .route("/api/finalize", post(finalize_psbt))
-        .route("/api/broadcast", post(broadcast))
-        .route("/api/estimate", post(estimate))
-        .route("/api/rbf", post(rbf))
-        .route("/api/cpfp", post(cpfp))
-        .fallback_service(ServeDir::new(&config.web))
-        .layer(middleware::from_fn(local_request))
+        .route("/api/review", post(review));
+    let app = if config.signer_key.is_some() {
+        common
+            .route("/api/keygen", post(keygen))
+            .route("/api/sign", post(sign))
+    } else {
+        common
+            .route("/api/privacy", get(privacy_report))
+            .route("/api/receive", post(receive))
+            .route("/api/sync", post(sync))
+            .route("/api/build", post(build))
+            .route("/api/combine", post(combine))
+            .route("/api/finalize", post(finalize_psbt))
+            .route("/api/broadcast", post(broadcast))
+            .route("/api/estimate", post(estimate))
+            .route("/api/rbf", post(rbf))
+            .route("/api/cpfp", post(cpfp))
+            .fallback_service(ServeDir::new(&config.web))
+    };
+    app.layer(middleware::from_fn(local_request))
         .with_state(config)
 }
 
@@ -133,6 +142,12 @@ impl Config {
     fn chain(&self) -> anyhow::Result<Chain> {
         Chain::connect(self.network, &self.chain)
     }
+
+    fn key_path(&self) -> anyhow::Result<&std::path::Path> {
+        self.signer_key
+            .as_deref()
+            .context("signer mode is required")
+    }
 }
 
 async fn status(State(config): State<Arc<Config>>) -> ApiResult {
@@ -156,6 +171,15 @@ async fn init(State(config): State<Arc<Config>>, Json(request): Json<Keys>) -> A
 
 #[derive(Deserialize)]
 struct Empty {}
+
+async fn keygen(State(config): State<Arc<Config>>, Json(_): Json<Empty>) -> ApiResult {
+    run(move || {
+        let (secret, public) = generate_key(config.network)?;
+        write_new(config.key_path()?, &secret.to_string())?;
+        Ok(json!({ "public_key": public }))
+    })
+    .await
+}
 
 async fn receive(State(config): State<Arc<Config>>, Json(_): Json<Empty>) -> ApiResult {
     run(move || Ok(json!({ "address": config.store()?.receive()? }))).await
@@ -195,6 +219,26 @@ async fn build(State(config): State<Arc<Config>>, Json(payment): Json<Payment>) 
 #[derive(Deserialize)]
 struct Package {
     psbt: String,
+}
+
+#[derive(Deserialize)]
+struct SignRequest {
+    psbt: String,
+    approved_txid: Txid,
+}
+
+async fn sign(State(config): State<Arc<Config>>, Json(request): Json<SignRequest>) -> ApiResult {
+    run(move || {
+        let package: Psbt = request.psbt.trim().parse()?;
+        ensure!(
+            package.unsigned_tx.compute_txid() == request.approved_txid,
+            "approved transaction ID differs from PSBT"
+        );
+        let key = read_key(config.key_path()?)?;
+        let signed = psbt::sign(&config.store()?.wallet, package, &key)?;
+        Ok(json!({ "psbt": signed.to_string() }))
+    })
+    .await
 }
 
 async fn review(State(config): State<Arc<Config>>, Json(package): Json<Package>) -> ApiResult {
@@ -292,7 +336,6 @@ mod tests {
         body::{Body, to_bytes},
         http::Request,
     };
-    use signetvault_core::generate_key;
     use tower::ServiceExt;
 
     #[tokio::test]
@@ -305,6 +348,7 @@ mod tests {
             wallet,
             bind: "127.0.0.1:3000".parse()?,
             web: dir.path().to_owned(),
+            signer_key: None,
             chain: ChainArgs {
                 rpc_url: None,
                 rpc_cookie: None,
@@ -369,6 +413,50 @@ mod tests {
             )
             .await?;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn signer_mode_has_no_chain_routes_and_never_overwrites_a_key() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let key = dir.path().join("signer.key");
+        let config = Config {
+            network: Network::Regtest,
+            wallet: dir.path().join("signer.sqlite"),
+            bind: "127.0.0.1:3001".parse()?,
+            web: dir.path().to_owned(),
+            signer_key: Some(key.clone()),
+            chain: ChainArgs {
+                rpc_url: None,
+                rpc_cookie: None,
+            },
+        };
+        let app = router(Arc::new(config));
+        let send = |route: &str| {
+            Request::builder()
+                .uri(route)
+                .method("POST")
+                .header(header::HOST, "127.0.0.1:3001")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from("{}"))
+        };
+        assert_eq!(
+            app.clone().oneshot(send("/api/sync")?).await?.status(),
+            StatusCode::NOT_FOUND
+        );
+        let response = app.clone().oneshot(send("/api/keygen")?).await?;
+        let response: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 64_000).await?)?;
+        let public = response["public_key"]
+            .as_str()
+            .context("missing public key")?;
+        assert!(public.starts_with("tpub"));
+        let original = std::fs::read(&key)?;
+        assert_eq!(
+            app.oneshot(send("/api/keygen")?).await?.status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(std::fs::read(key)?, original);
         Ok(())
     }
 }

@@ -76,8 +76,8 @@ PSBT and validates it again before submitting the finalized transaction.
 ## HTTP API
 
 The local coordinator serves JSON under `/api`. POST requests use
-`Content-Type: application/json`. The CLI handles private keys and offline
-signing. Send Base64 PSBTs to the coordinator to review and combine signatures.
+`Content-Type: application/json`. Send Base64 PSBTs to the coordinator to review
+and combine signatures.
 
 | Method | Path | JSON body |
 | --- | --- | --- |
@@ -89,6 +89,19 @@ signing. Send Base64 PSBTs to the coordinator to review and combine signatures.
 | POST | `/api/combine` | `{"first":"BASE64_A","second":"BASE64_B"}` |
 | POST | `/api/estimate` | `{"blocks":6}` |
 | POST | `/api/rbf`, `/api/cpfp` | `{"txid":"PARENT_TXID","sat_vb":8}` |
+
+Sign through the CLI or start a loopback-only signer API on the signer’s own
+machine with its own wallet database and key file.
+
+```sh
+cargo run -p signetvault-api -- --bind 127.0.0.1:3001 --wallet signer.sqlite --signer-key signer.key
+```
+
+In signer mode, `POST /api/keygen` takes `{}` and returns the public key after
+creating its private key file. Initialize the signer’s public wallet with
+`/api/init`, then review the Base64 PSBT using `/api/review`. Send
+`{"psbt":"BASE64","approved_txid":"REVIEWED_TXID"}` to `POST /api/sign`.
+Use the coordinator for synchronization and broadcast.
 
 ## Chain sources and fees
 

@@ -3,15 +3,11 @@ use std::{
     path::PathBuf,
 };
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
-use signetvault_cli::{Chain, ChainArgs, Store, read_psbt, write_new};
+use signetvault_cli::{Chain, ChainArgs, Store, read_key, read_psbt, write_new};
 use signetvault_core::{
-    bitcoin::{
-        Network, Txid,
-        bip32::{Xpriv, Xpub},
-        consensus,
-    },
+    bitcoin::{Network, Txid, bip32::Xpub, consensus},
     build_payment, finalize, generate_key, psbt,
 };
 
@@ -157,11 +153,7 @@ fn main() -> Result<()> {
                 io::stdin().read_line(&mut response)?;
                 ensure!(response.trim() == "yes", "signing cancelled");
             }
-            let secret = std::fs::read_to_string(key)?
-                .trim()
-                .parse::<Xpriv>()
-                .ok()
-                .context("invalid signer key file")?;
+            let secret = read_key(&key)?;
             let signed = psbt::sign(&store.wallet, unsigned, &secret)?;
             write_new(&output, &signed.to_string())?;
         }
