@@ -1,3 +1,7 @@
+mod backup;
+
+pub use backup::DescriptorBackup;
+
 use std::{
     fs::{File, OpenOptions},
     path::{Path, PathBuf},
