@@ -1,0 +1,276 @@
+import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { Activity, ArrowDownLeft, ArrowUpRight, Blocks, Check, CircleAlert, Copy, Download, Eye, Layers3, RefreshCw, Shield, Upload } from 'lucide-react'
+import { type Privacy, type Review, type Status, request } from './api'
+import './styles.css'
+
+type Page = 'Overview' | 'Transactions' | 'Privacy'
+const navigation = [
+  { label: 'Overview', Icon: Blocks },
+  { label: 'Transactions', Icon: Layers3 },
+  { label: 'Privacy', Icon: Eye },
+] as const
+const number = new Intl.NumberFormat('en-US')
+
+function download(name: string, value: string) {
+  const url = URL.createObjectURL(new Blob([value + '\n'], { type: 'text/plain' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function App() {
+  const [status, setStatus] = useState<Status>()
+  const [page, setPage] = useState<Page>('Overview')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [address, setAddress] = useState('')
+  const [privacy, setPrivacy] = useState<Privacy>()
+  const [draft, setDraft] = useState('')
+  const [partial, setPartial] = useState('')
+  const [review, setReview] = useState<Review>()
+  const [rate, setRate] = useState('2')
+  const [raw, setRaw] = useState('')
+  const [broadcastId, setBroadcastId] = useState('')
+  const file = useRef<HTMLInputElement>(null)
+  const wallet = status?.initialized ? status.wallet : undefined
+  const network = wallet?.network ?? (status?.initialized === false ? status.network : undefined)
+
+  function refresh() {
+    return request<Status>('status').then(setStatus)
+  }
+
+  useEffect(() => { refresh().catch((failure: Error) => setError(failure.message)) }, [])
+
+  async function run(operation: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      await operation()
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Request failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function select(next: Page) {
+    setPage(next)
+    setError('')
+    setMessage('')
+    if (next === 'Privacy' && wallet) {
+      void run(async () => setPrivacy(await request<Privacy>('privacy')))
+    }
+  }
+
+  async function inspect(psbt: string) {
+    setReview(undefined)
+    setRaw('')
+    setBroadcastId('')
+    setReview(await request<Review>('review', { psbt }))
+  }
+
+  async function makeDraft(event: FormEvent<HTMLFormElement>, route: string) {
+    event.preventDefault()
+    const fields = new FormData(event.currentTarget)
+    await run(async () => {
+      const payload = route === 'build' ? {
+        address: fields.get('address'),
+        sats: Number(fields.get('sats')),
+        sat_vb: Number(rate),
+      } : { txid: fields.get('txid'), sat_vb: Number(fields.get('bumpRate')) }
+      const result = await request<{ psbt: string }>(route, payload)
+      setDraft(result.psbt)
+      setPartial('')
+      await inspect(result.psbt)
+    })
+  }
+
+  return <div className="shell">
+    <aside className="sidebar">
+      <a href="/" className="brand"><span className="brand-mark"><Shield size={21} /></span><span>Signet<span className="brand-accent">Vault</span></span></a>
+      <nav aria-label="Workspace">
+        {navigation.map(({ label, Icon }) => <button key={label} className={page === label ? 'nav active' : 'nav'} aria-current={page === label ? 'page' : undefined} onClick={() => select(label)} disabled={busy || (label !== 'Overview' && !wallet)}>
+          <Icon size={17} /> {label}
+        </button>)}
+      </nav>
+      <div className="sidebar-footer"><Shield size={15} /> 2-of-3 multisig</div>
+    </aside>
+    <div className="workspace">
+      <header className="topbar">
+        <span>{page}</span>
+        {network && <span className="network"><i /> {network}</span>}
+      </header>
+      <main>
+        <div className="heading">
+          <div><h1>{page === 'Overview' ? 'Wallet overview' : page === 'Privacy' ? 'Privacy analysis' : 'Transactions'}</h1></div>
+          {wallet && <button className="button" disabled={busy} onClick={() => void run(async () => {
+            await request('sync', {})
+            await refresh()
+            if (page === 'Privacy') setPrivacy(await request<Privacy>('privacy'))
+            setMessage('Wallet synced')
+          })}><RefreshCw size={16} /> Sync wallet</button>}
+        </div>
+        {error && <div className="notice error" role="alert"><CircleAlert size={17} /> {error}</div>}
+        {message && <div className="notice success" role="status"><Check size={17} /> {message}</div>}
+        {busy && <div className="loading" role="status">Working…</div>}
+        {!status && !error && <p className="muted">Loading wallet…</p>}
+        {!status && error && <button className="button" onClick={() => void run(refresh)} disabled={busy}>Retry</button>}
+        {status && !wallet && <section className="panel setup">
+          <Shield size={25} className="accent" />
+          <h2>Set up your vault</h2>
+          <p>Create one key per signer with <code>signetvault keygen signer.key</code>. Enter the three public keys below and keep each key file with its signer.</p>
+          <form onSubmit={(event) => {
+            event.preventDefault()
+            const fields = new FormData(event.currentTarget)
+            void run(async () => {
+              await request('init', { keys: [1, 2, 3].map(index => String(fields.get(`key${index}`)).trim()) })
+              await refresh()
+              setPage('Overview')
+            })
+          }}>
+            {[1, 2, 3].map(index => <label key={index}>Signer {index} public key<input name={`key${index}`} required placeholder="tpub…" spellCheck={false} /></label>)}
+            <button className="button primary" disabled={busy}>Create vault <ArrowUpRight size={17} /></button>
+          </form>
+        </section>}
+        {wallet && page === 'Overview' && <>
+          <section className="balance">
+            <div className="balance-content">
+              <div className="eyeline"><Activity size={16} /> Confirmed balance</div>
+              <div className="amount">{number.format(wallet.confirmed_sats)} <span>sats</span></div>
+              <div className="balance-actions">
+                <button className="button primary" disabled={busy} onClick={() => void run(async () => {
+                  const result = await request<{ address: string }>('receive', {})
+                  setAddress(result.address)
+                })}><ArrowDownLeft size={17} /> Receive</button>
+                <button className="button" disabled={busy} onClick={() => select('Transactions')}><ArrowUpRight size={17} /> Send</button>
+              </div>
+            </div>
+            <div className="vault-rings" aria-hidden="true"><div><div><div><Shield size={52} strokeWidth={0.8} /></div></div></div></div>
+          </section>
+          {address && <section className="panel address">
+            <div><h2>Receive address</h2><code>{address}</code></div>
+            <button className="button" onClick={() => void run(async () => {
+              await navigator.clipboard.writeText(address)
+              setMessage('Address copied')
+            })}><Copy size={16} /> Copy</button>
+          </section>}
+          <div className="stats">
+            {[
+              ['Pending', `${number.format(wallet.pending_sats)} sats`],
+              ['Immature', `${number.format(wallet.immature_sats)} sats`],
+              ['Unspent outputs', number.format(wallet.utxos)],
+              ['Block height', number.format(wallet.height)],
+            ].map(([label, value]) => <section className="panel stat" key={label}><span>{label}</span><strong>{value}</strong></section>)}
+          </div>
+        </>}
+        {wallet && page === 'Transactions' && <div className="transaction-page">
+          <section className="panel">
+            <h2>New payment</h2>
+            <form onSubmit={(event) => void makeDraft(event, 'build')}>
+              <label>Recipient address<input name="address" required spellCheck={false} /></label>
+              <div className="form-row">
+                <label>Amount (sats)<input name="sats" required type="number" min="1" max="2100000000000000" /></label>
+                <label>Fee rate (sat/vB)<input required type="number" min="1" value={rate} onChange={event => setRate(event.target.value)} /></label>
+              </div>
+              <div className="actions">
+                <button className="button primary" disabled={busy}>Build PSBT <ArrowUpRight size={16} /></button>
+                <button type="button" className="button" disabled={busy} onClick={() => void run(async () => {
+                  const estimate = await request<{ sat_vb: number }>('estimate', { blocks: 6 })
+                  setRate(String(estimate.sat_vb))
+                  setMessage('Fee rate estimated for six blocks')
+                })}>Estimate fee</button>
+              </div>
+            </form>
+          </section>
+          <section className="panel">
+            <h2>Fee bump</h2>
+            <form onSubmit={(event) => {
+              const action = (event.nativeEvent as SubmitEvent).submitter?.getAttribute('value')
+              void makeDraft(event, action === 'cpfp' ? 'cpfp' : 'rbf')
+            }}>
+              <label>Unconfirmed transaction ID<input name="txid" required pattern="[a-fA-F0-9]{64}" spellCheck={false} /></label>
+              <label>Target rate (sat/vB)<input name="bumpRate" required type="number" min="1" /></label>
+              <div className="actions">
+                <button className="button" value="rbf" disabled={busy}>Build RBF replacement</button>
+                <button className="button" value="cpfp" disabled={busy}>Build CPFP child</button>
+              </div>
+            </form>
+          </section>
+          <section className="panel coordination">
+            <h2>PSBT coordination</h2>
+            <p>Review the draft with each signer, sign offline, then combine the returned PSBTs here.</p>
+            <label>Active PSBT<textarea value={draft} spellCheck={false} onChange={event => {
+              setDraft(event.target.value)
+              setReview(undefined)
+              setRaw('')
+              setBroadcastId('')
+            }} /></label>
+            <div className="actions">
+              <input type="file" accept=".psbt,.psbt64,.txt" hidden ref={file} onChange={event => {
+                const selected = event.target.files?.[0]
+                event.target.value = ''
+                if (selected) void run(async () => {
+                  const contents = (await selected.text()).trim()
+                  setDraft(contents)
+                  await inspect(contents)
+                })
+              }} />
+              <button className="button" disabled={busy} onClick={() => file.current?.click()}><Upload size={16} /> Import Base64 file</button>
+              <button className="button" disabled={busy || !draft.trim()} onClick={() => void run(() => inspect(draft))}>Review</button>
+              <button className="button" disabled={!draft.trim()} onClick={() => download('transaction.psbt', draft)}><Download size={16} /> Export PSBT</button>
+            </div>
+            <label>Additional signed PSBT<textarea value={partial} onChange={event => setPartial(event.target.value)} spellCheck={false} /></label>
+            <button className="button" disabled={busy || !draft.trim() || !partial.trim()} onClick={() => void run(async () => {
+              const result = await request<{ psbt: string }>('combine', { first: draft, second: partial })
+              setDraft(result.psbt)
+              setPartial('')
+              await inspect(result.psbt)
+            })}>Combine signatures</button>
+            {review && <div className="review">
+              <div className="review-heading"><h3>Transaction review</h3><span className={review.ready ? 'accent' : 'muted'}>{review.ready ? 'Ready to finalize' : 'Awaiting signatures'}</span></div>
+              <dl>
+                <div><dt>Transaction ID</dt><dd><code>{review.txid}</code></dd></div>
+                <div><dt>Fee</dt><dd>{number.format(review.fee_sats)} sats</dd></div>
+              </dl>
+              <ul className="outputs">{review.outputs.map((output, index) => <li key={index}>
+                <div><span>{output.wallet_owned ? 'Vault output' : 'Recipient'}</span><code>{output.destination}</code></div><strong>{number.format(output.sats)} sats</strong>
+              </li>)}</ul>
+              <div className="signers">{review.signers.map(signer => <div key={signer.fingerprint}>
+                <code>{signer.fingerprint}</code><span>{signer.signed_inputs}/{review.inputs} inputs</span>
+              </div>)}</div>
+              <div className="actions">
+                <button className="button primary" disabled={busy || !review.ready} onClick={() => void run(async () => {
+                  const result = await request<{ hex: string }>('finalize', { psbt: draft })
+                  setRaw(result.hex)
+                })}>Finalize</button>
+                {raw && <button className="button" onClick={() => download('transaction.hex', raw)}><Download size={16} /> Export transaction</button>}
+                <button className="button" disabled={busy || !raw || !!broadcastId} onClick={() => void run(async () => {
+                  if (!window.confirm(`Broadcast this transaction on ${network}?`)) return
+                  const result = await request<{ txid: string }>('broadcast', { psbt: draft })
+                  setBroadcastId(result.txid)
+                })}>Broadcast</button>
+              </div>
+              {broadcastId && <p className="accent" role="status">Broadcast <code>{broadcastId}</code></p>}
+            </div>}
+          </section>
+        </div>}
+        {wallet && page === 'Privacy' && <section className="panel privacy">
+          <h2>Wallet history</h2>
+          {privacy && <p>{number.format(privacy.transactions)} transactions analyzed. Findings describe patterns visible to an observer.</p>}
+          {privacy?.findings.length === 0 && <p className="empty"><Eye size={20} /> No privacy findings in synced history.</p>}
+          {privacy && privacy.findings.length > 0 && <ul>{privacy.findings.map((finding, index) => <li key={index}>
+            <Eye size={17} className="accent" />
+            <div><h3>{finding.kind}</h3><p>{finding.detail}</p>{finding.txids.map(txid => <code key={txid}>{txid}</code>)}</div>
+          </li>)}</ul>}
+        </section>}
+      </main>
+    </div>
+  </div>
+}
+
+createRoot(document.getElementById('root')!).render(<App />)
