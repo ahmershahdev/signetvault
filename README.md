@@ -246,6 +246,22 @@ npm --prefix web run build
 The regtest suite starts its own Bitcoin Core node. Put `bitcoind` on your
 `PATH` or set `BITCOIND_EXE` to an absolute path to the executable.
 
+### Public Signet verification
+
+On December 8, 2026, a disposable vault received 58,543 test sats and split
+the funding into two outputs, reusing its original receive address. A second
+2-of-3 spend used both outputs to send 30,000 sats to a fresh vault address,
+return 27,530 sats in change, and pay a 611-sat fee. The payment confirmed in
+Signet block 334343.
+[Funding](https://blockstream.info/signet/tx/f2d97fdb92d813c99d89145a93e67971053cad01c5c5eb838050bbc48c874120),
+[split](https://blockstream.info/signet/tx/08ac502ab1ce81f52570e727f4f7272c01f2b34130f0e74016d99a6bbe7b0aa5),
+[payment](https://blockstream.info/signet/tx/2c29f3a5711c3bfb3fc0b8df677fcba71d335a1732d4713ba405b49278601a8f).
+
+After syncing, `signetvault history` showed two verified signer approvals.
+`signetvault privacy` reported address reuse, common-input ownership, likely
+change, and a round-amount hint on the live wallet history. The dashboard API
+returned the same findings and approvals.
+
 ## Documentation and source
 
 - [GitHub repository](https://github.com/ahmershahdev/signetvault) is the canonical source.
