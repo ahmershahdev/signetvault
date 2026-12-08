@@ -290,3 +290,68 @@ pub fn write_new(path: &Path, contents: &str) -> Result<()> {
     file.persist_noclobber(path).map_err(|error| error.error)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+        thread,
+        time::Duration,
+    };
+
+    use super::*;
+
+    #[test]
+    fn estimates_esplora_fees_for_valid_confirmation_targets() -> Result<()> {
+        let listener = TcpListener::bind(("127.0.0.1", 0))?;
+        let client = esplora_client::Builder::new(&format!("http://{}", listener.local_addr()?))
+            .timeout(5)
+            .build_blocking();
+        let chain = Chain {
+            network: Network::Signet,
+            backend: Backend::Esplora(client),
+        };
+        for blocks in [0, 1009] {
+            assert_eq!(
+                chain.estimate(blocks).unwrap_err().to_string(),
+                "confirmation target must be 1–1008 blocks"
+            );
+        }
+
+        let server = thread::spawn(move || -> Result<()> {
+            let estimates = r#"{"2":2.4,"6":1.2,"1008":0.1}"#;
+            for body in [estimates, estimates, estimates, estimates, "{}"] {
+                let (mut stream, _) = listener.accept()?;
+                stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+                let mut lines = BufReader::new(&mut stream).lines();
+                assert_eq!(
+                    lines.next().context("missing request line")??,
+                    "GET /fee-estimates HTTP/1.1"
+                );
+                for line in lines {
+                    if line?.is_empty() {
+                        break;
+                    }
+                }
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )?;
+            }
+            Ok(())
+        });
+
+        assert_eq!(chain.estimate(6)?, 2);
+        assert_eq!(chain.estimate(5)?, 2);
+        assert_eq!(chain.estimate(4)?, 3);
+        assert_eq!(chain.estimate(1008)?, 1);
+        assert_eq!(
+            chain.estimate(6).unwrap_err().to_string(),
+            "fee estimate unavailable"
+        );
+        server.join().expect("Esplora fixture panicked")?;
+        Ok(())
+    }
+}

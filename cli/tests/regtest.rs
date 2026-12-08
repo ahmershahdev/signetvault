@@ -69,6 +69,10 @@ fn coordinator_and_fee_bumps() -> Result<()> {
     assert!(Chain::connect(Network::Signet, &args).is_err());
     let network = Network::Regtest;
     let chain = Chain::connect(network, &args)?;
+    assert_eq!(
+        chain.estimate(6).unwrap_err().to_string(),
+        "node has insufficient data for a fee estimate"
+    );
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("vault.sqlite");
     let (a, first) = generate_key(network)?;
