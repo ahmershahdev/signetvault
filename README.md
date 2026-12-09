@@ -13,11 +13,21 @@ exchange Base64 PSBTs with a coordinator. Any two can authorize a spend.
 [Payment walkthrough](#coordinate-a-payment) · [HTTP API](#http-api) ·
 [GitHub Wiki](https://github.com/ahmershahdev/signetvault/wiki)
 
+[Project page](https://ahmershah.dev/projects/signetvault) ·
+[Walkthrough video (1:33)](https://ahmershah.dev/projects/signetvault/walkthrough-720.mp4) ·
+[Case study](https://ahmershah.dev/blogs/signetvault-case-study-2-of-3-multisig-coordinator-on-bitcoin-signet) ·
+[Article: A PSBT is a claim, not a fact](https://ahmershah.dev/blogs/a-psbt-is-a-claim-not-a-fact)
+
 ## Dashboard preview
 
 ![SignetVault dashboard on regtest showing balance, receive and send actions, and descriptor backup](docs/images/dashboard.png)
 
 [View the mobile dashboard](docs/images/mobile.png). Both screenshots show a funded local regtest demo.
+
+The [narrated walkthrough](https://ahmershah.dev/projects/signetvault/walkthrough-720.mp4) records one payment on a local
+Bitcoin Core regtest node: two signers approve out of order, the coordinator
+combines and broadcasts, then a second payment is bumped with RBF and the
+wallet history is checked for privacy findings.
 
 ## Architecture
 
@@ -267,6 +277,9 @@ returned the same findings and approvals.
 - [GitHub repository](https://github.com/ahmershahdev/signetvault) is the canonical source.
 - [GitHub Wiki](https://github.com/ahmershahdev/signetvault/wiki) explains the demo, independent signing, and architecture.
 - [llms.txt](llms.txt) indexes the documentation. [llms-full.txt](llms-full.txt) collects the operating reference in one file.
+- [Project page](https://ahmershah.dev/projects/signetvault) has screenshots and the walkthrough video.
+- [Case study](https://ahmershah.dev/blogs/signetvault-case-study-2-of-3-multisig-coordinator-on-bitcoin-signet) covers the design, the Bitcoin Core tests, the public Signet payment, and the limits.
+- [A PSBT is a claim, not a fact](https://ahmershah.dev/blogs/a-psbt-is-a-claim-not-a-fact) explains the checks each signer makes before it signs.
 
 ## Project policies
 

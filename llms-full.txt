@@ -9,6 +9,11 @@ exchange Base64 PSBTs with a coordinator. Any two can authorize a spend.
 [Payment walkthrough](https://github.com/ahmershahdev/signetvault/blob/main/README.md#coordinate-a-payment) · [HTTP API](https://github.com/ahmershahdev/signetvault/blob/main/README.md#http-api) ·
 [GitHub Wiki](https://github.com/ahmershahdev/signetvault/wiki)
 
+[Project page](https://ahmershah.dev/projects/signetvault) ·
+[Walkthrough video (1:33)](https://ahmershah.dev/projects/signetvault/walkthrough-720.mp4) ·
+[Case study](https://ahmershah.dev/blogs/signetvault-case-study-2-of-3-multisig-coordinator-on-bitcoin-signet) ·
+[Article: A PSBT is a claim, not a fact](https://ahmershah.dev/blogs/a-psbt-is-a-claim-not-a-fact)
+
 ## Architecture
 
 

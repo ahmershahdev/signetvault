@@ -13,6 +13,12 @@ The dashboard, local HTTP API, and Rust CLI work with test networks. Participant
 - [Architecture and verification](https://github.com/ahmershahdev/signetvault/wiki/Architecture-and-Verification): Components, data model, and checks.
 - [Security policy](https://raw.githubusercontent.com/ahmershahdev/signetvault/main/SECURITY.md): Trust assumptions, known dependency advisory, and private reporting.
 
+## Project write-ups
+
+- [Project page](https://ahmershah.dev/projects/signetvault): Screenshots and a narrated 1:33 walkthrough video.
+- [Case study](https://ahmershah.dev/blogs/signetvault-case-study-2-of-3-multisig-coordinator-on-bitcoin-signet): Design, testing against Bitcoin Core, the public Signet payment, and known limits.
+- [A PSBT is a claim, not a fact](https://ahmershah.dev/blogs/a-psbt-is-a-claim-not-a-fact): The checks a multisig signer makes before signing.
+
 ## Optional
 
 - [Contributing](https://raw.githubusercontent.com/ahmershahdev/signetvault/main/CONTRIBUTING.md): Contributor workflow and checks.
